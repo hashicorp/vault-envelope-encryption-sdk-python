@@ -41,7 +41,7 @@ dev = [
 "Bug Tracker" = "https://github.com/hashicorp/vault-envelope-encryption-sdk-python/issues"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/pytfe"]
+packages = ["vault-envelope"]
 
 # Ruff configuration
 [tool.ruff]
@@ -94,7 +94,7 @@ line-ending = "auto"
 exclude = ["*.md"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["pytfe"]
+known-first-party = ["vault-envelope"]
 
 # MyPy configuration
 [tool.mypy]

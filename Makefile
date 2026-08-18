@@ -1,6 +1,6 @@
 .PHONY: help fmt fmt-check lint check test install dev-install type-check clean all venv activate
 
-PYTHON := python3
+PYTHON := python3.12
 SRC_DIR := vault_envelope
 TEST_DIR := tests
 VENV := .venv
