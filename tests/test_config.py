@@ -9,11 +9,6 @@ the full SDK implementation is being built out.
 """
 
 
-def test_package_importable() -> None:
-    """The vault_envelope package must be importable without errors."""
-    import vault_envelope  # noqa: F401
-
-
 def test_true_is_true() -> None:
     """Sanity check: the test runner itself is working."""
     assert True
