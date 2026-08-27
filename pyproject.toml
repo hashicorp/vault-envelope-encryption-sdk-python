@@ -11,10 +11,9 @@ license = { text = "MPL-2.0" }
 authors = [{ name = "IBM" }]
 requires-python = ">=3.10"
 dependencies = [
-  "httpx>=0.27.0,<0.29.0",
-  "pydantic>=2.6,<3",
+  "tink>=1.16.0,<2",
+  "protobuf>=5.28.0,<6",
   "typing-extensions>=4.8",
-  "h2>=4.3.0"
 ]
 classifiers = [
   "License :: OSI Approved :: Mozilla Public License 2.0 (MPL 2.0)",
@@ -29,11 +28,16 @@ classifiers = [
 
 [project.optional-dependencies]
 dev = [
-    "pytest>=7.0.0",
-    "pytest-mock>=3.14.1",
-    "mypy>=1.17.1",
-    "ruff>=0.12.10",
-    "types-requests>=2.32.4.20250809",
+    "pytest>=8.0.0,<9",
+    "pytest-mock>=3.14.0,<4",
+    "mypy>=1.11.0,<2",
+    "ruff>=0.5.0,<1",
+    "grpcio-tools>=1.65.0,<2",
+    "types-protobuf>=5.28.0",
+]
+vault = [
+    "hvac>=2.3.0,<3",
+    "cachetools>=5.3.0,<6",
 ]
 
 [project.urls]
@@ -41,7 +45,7 @@ dev = [
 "Bug Tracker" = "https://github.com/hashicorp/vault-envelope-encryption-sdk-python/issues"
 
 [tool.hatch.build.targets.wheel]
-packages = ["vault-envelope"]
+packages = ["vault_envelope"]
 
 # Ruff configuration
 [tool.ruff]
@@ -70,6 +74,8 @@ exclude = [
     "dist",
     "node_modules",
     "venv",
+    # Generated protobuf stubs — do not lint
+    "vault_envelope/_proto",
 ]
 
 [tool.ruff.lint]
@@ -94,7 +100,7 @@ line-ending = "auto"
 exclude = ["*.md"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["vault-envelope"]
+known-first-party = ["vault_envelope"]
 
 # MyPy configuration
 [tool.mypy]
@@ -116,6 +122,14 @@ show_error_codes = true
 [[tool.mypy.overrides]]
 module = "tests.*"
 disallow_untyped_defs = false
+
+[[tool.mypy.overrides]]
+module = ["tink.*"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = ["vault_envelope._proto.*"]
+ignore_errors = true
 
 [tool.hatch.build.targets.sdist]
 include = [
