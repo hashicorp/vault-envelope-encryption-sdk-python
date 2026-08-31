@@ -83,6 +83,25 @@ def test_setup_aead_raises_for_invalid_dek_length() -> None:
         setup_aead(header, b"tooshort")
 
 
+def test_setup_aead_uses_defaults_when_no_algo_params() -> None:
+    """Header without algo_params falls back to DEFAULT_HKDF_ALGO + DEFAULT_CIPHERTEXT_SEGMENT_SIZE."""
+    header = new_header()
+    # new_header() creates a HeaderV1 with no algo_params set — this hits the else branch.
+    assert not header.v1.HasField("algo_params")
+    dek = os.urandom(32)
+    sa = setup_aead(header, dek)
+    assert sa is not None
+    # Confirm the primitive works — round-trip proves defaults are valid.
+    sink = _Sink()
+    enc = sa.new_encrypting_stream(io.BufferedWriter(sink), b"aad")  # type: ignore[arg-type]
+    enc.write(b"default params test")
+    enc.close()
+    dec = sa.new_decrypting_stream(
+        io.BufferedReader(io.BytesIO(sink.getvalue())), b"aad"
+    )
+    assert dec.read() == b"default params test"
+
+
 def test_setup_aead_uses_algo_params_from_header() -> None:
     header = new_header()
     header.v1.algo_params.CopyFrom(
