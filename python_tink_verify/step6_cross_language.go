@@ -10,7 +10,12 @@
 //   stdout line 2: hex-encoded AAD
 //   stdout line 3: hex-encoded ciphertext (raw tink streaming bytes)
 //
-// Run: go run python_tink_verify/step6_cross_language.go | python3.12 python_tink_verify/step6_cross_language.py
+// Run: cd python_tink_verify && go run step6_cross_language.go | python3.12 step6_cross_language.py
+//
+// WARNING: TEST FILE ONLY — DO NOT USE ANY PATTERN FROM THIS FILE IN PRODUCTION.
+// This file uses a fixed, sequential DEK (0x01..0x20) for deterministic test output.
+// In production, DEKs must always be generated using a cryptographically secure
+// random source (e.g. crypto/rand). A predictable DEK provides no security.
 
 package main
 
@@ -27,12 +32,13 @@ func main() {
 	plaintext := []byte("cross-language compatibility test: Go encrypted, Python decrypted")
 	aad := []byte("step6-cross-language-aad")
 
-	// Fixed DEK for deterministic test output — 32 bytes = AES-256.
-	// In production a random DEK would be used; here we use a fixed value so
-	// the Python side can decode the hex from stdin without a shared secret.
+	// TEST ONLY: Fixed sequential DEK for deterministic output.
+	// The Python side reads this DEK from stdin (hex line 1) and uses it to
+	// decrypt — no shared secret needed between the two processes.
+	// NEVER use a fixed or sequential DEK in production code.
 	dek := make([]byte, 32)
 	for i := range dek {
-		dek[i] = byte(i + 1) // 0x01..0x20
+		dek[i] = byte(i + 1) // 0x01..0x20 — TEST ONLY
 	}
 
 	// Go equivalent: subtle.NewAESGCMHKDF(dek, "SHA256", len(dek), 1024768, 0)

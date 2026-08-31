@@ -211,6 +211,11 @@ def new_decrypting_reader(
 
     # Read the full blob into memory so we can extract the preamble bytes
     # without a separate tee stream (keeps the tink reader interface simple).
+    #
+    # Known limitation: this buffers the entire ciphertext in RAM, unlike the
+    # Go SDK which uses io.TeeReader to stream. For large payloads this trades
+    # simplicity for memory. A streaming TeeReader implementation is tracked as
+    # a follow-up; correctness is not affected.
     raw = src.read(length) if length is not None else src.read()
 
     # Parse magic + LE header length + proto header manually to get preamble.
