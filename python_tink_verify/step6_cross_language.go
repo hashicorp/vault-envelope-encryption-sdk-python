@@ -12,8 +12,6 @@
 //
 // Run: go run python_tink_verify/step6_cross_language.go | python3.12 python_tink_verify/step6_cross_language.py
 
-//go:build ignore
-
 package main
 
 import (
@@ -22,7 +20,7 @@ import (
 	"fmt"
 	"log"
 
-	"github.com/tink-crypto/tink-go/v2/aead/subtle"
+	"github.com/tink-crypto/tink-go/v2/streamingaead/subtle"
 )
 
 func main() {

@@ -64,7 +64,7 @@ jobs:
         run: python3.12 python_tink_verify/step5_sdk_header.py
 
       - name: Step 6 — Cross-language (Go encrypt → Python decrypt)
-        run: go run python_tink_verify/step6_cross_language.go | python3.12 python_tink_verify/step6_cross_language.py
+        run: cd python_tink_verify && go run step6_cross_language.go | python3.12 step6_cross_language.py
 
       - name: Step 7 — OutputPrefixType.RAW enforcement
         run: python3.12 python_tink_verify/step7_output_prefix.py
