@@ -41,12 +41,12 @@ class StubKeyProvider(KeyProvider):
         kd.key_version = 1
         return kd
 
-    def decrypt_data_key(self, edk_str: str) -> bytes:
-        # Reverse the trivial encoding used in get_key_pair.
-        parts = edk_str.split(":")
-        # edk stored as base64 in transit format: vault:v1:<b64>
-        b64 = parts[-1]
-        raw_edk = base64.b64decode(b64 + "==")
+    def decrypt_data_key(self, edk: str) -> bytes:
+        # edk format: vault:v<version>:<b64>
+        # _to_transit_ciphertext() uses base64.b64encode() which always produces
+        # correctly padded output — no extra "==" needed or correct here.
+        b64 = edk.split(":")[-1]
+        raw_edk = base64.b64decode(b64)
         assert raw_edk.startswith(b"stub-edk:"), f"unexpected edk: {raw_edk!r}"
         return raw_edk[len(b"stub-edk:") :]
 
