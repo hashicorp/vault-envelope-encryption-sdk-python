@@ -28,3 +28,46 @@ jobs:
       - name: Run tests
         run: |
           make test
+
+  python-tink-verify:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ${{ github.workspace }}
+
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+
+      - name: Set up Go
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+        with:
+          go-version: "1.25.3"
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c
+        with:
+          python-version: "3.12"
+
+      - name: Step 1 — Install Python SDK + verify tink imports
+        run: bash python_tink_verify/step1_install.sh
+
+      - name: Step 2 — Wire-format constants
+        run: python3.12 python_tink_verify/step2_constants.py
+
+      - name: Step 3 — Raw DEK injection
+        run: python3.12 python_tink_verify/step3_dek_injection.py
+
+      - name: Step 4 — Integrity checks
+        run: python3.12 python_tink_verify/step4_integrity.py
+
+      - name: Step 5 — Full SDK wire-format round-trip
+        run: python3.12 python_tink_verify/step5_sdk_header.py
+
+      - name: Step 6 — Cross-language (Go encrypt → Python decrypt)
+        run: cd python_tink_verify && go run step6_cross_language.go | python3.12 step6_cross_language.py
+
+      - name: Step 7 — OutputPrefixType.RAW enforcement
+        run: python3.12 python_tink_verify/step7_output_prefix.py
+
+      - name: Step 8 — Multi-segment streaming
+        run: python3.12 python_tink_verify/step8_multi_segment.py

@@ -83,3 +83,21 @@ def test_invalid_bytes_raise_decode_error() -> None:
     h = Header()
     with pytest.raises(pb_message.DecodeError):
         h.ParseFromString(b"\xff\xff\xff\xff")
+
+
+def test_salt_and_nonce_prefix_are_empty_in_new_header() -> None:
+    """HeaderV1.salt and nonce_prefix must be empty bytes in a freshly built header.
+
+    The proto schema defines these fields (bytes salt = 7; bytes nonce_prefix = 8)
+    but neither the Go SDK nor this SDK writes them today. If the Go SDK ever starts
+    populating them to seed Tink's HKDF, Python must handle them too — this test
+    acts as a canary: it fails the moment our SDK starts writing non-empty values,
+    forcing an explicit review.
+    """
+    from vault_envelope.header import new_header
+
+    h = new_header()
+    assert h.v1.salt == b"", f"expected empty salt, got {h.v1.salt!r}"
+    assert h.v1.nonce_prefix == b"", (
+        f"expected empty nonce_prefix, got {h.v1.nonce_prefix!r}"
+    )

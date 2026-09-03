@@ -26,6 +26,7 @@ from typing import BinaryIO
 
 from google.protobuf import timestamp_pb2
 
+from vault_envelope._aad import build_aad
 from vault_envelope._aead import setup_aead
 from vault_envelope._constants import ALGORITHM_NAME, MAGIC
 from vault_envelope._proto.envelope_encryption_pb2 import Header
@@ -162,7 +163,7 @@ def new_encrypting_writer(
     except Exception as exc:
         raise EncryptionError(f"error creating aead: {exc}") from exc
 
-    tink_aad = preamble + aad
+    tink_aad = build_aad(preamble, aad)
     sink = _Sink(dest)
     tink_writer = sa.new_encrypting_stream(
         io.BufferedWriter(sink),
@@ -210,6 +211,11 @@ def new_decrypting_reader(
 
     # Read the full blob into memory so we can extract the preamble bytes
     # without a separate tee stream (keeps the tink reader interface simple).
+    #
+    # Known limitation: this buffers the entire ciphertext in RAM, unlike the
+    # Go SDK which uses io.TeeReader to stream. For large payloads this trades
+    # simplicity for memory. A streaming TeeReader implementation is tracked as
+    # a follow-up; correctness is not affected.
     raw = src.read(length) if length is not None else src.read()
 
     # Parse magic + LE header length + proto header manually to get preamble.
@@ -262,7 +268,7 @@ def new_decrypting_reader(
     except Exception as exc:
         raise DecryptionError(f"error creating aead: {exc}") from exc
 
-    tink_aad = preamble_bytes + aad
+    tink_aad = build_aad(preamble_bytes, aad)
 
     # Pass tink only the ciphertext bytes (after the preamble).
     ciphertext_buf = io.BufferedReader(io.BytesIO(raw[preamble_end:]))
