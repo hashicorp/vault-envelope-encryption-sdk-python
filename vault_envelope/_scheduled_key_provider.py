@@ -133,9 +133,7 @@ class ScheduledKeyProvider(KeyProvider):
                 f"{self._backend}/derivedkeys/plaintext/{self._key_name}", **data
             )
         except Exception as exc:
-            raise KeyProviderError(
-                f"error fetching deriving keys: {exc}"
-            ) from exc
+            raise KeyProviderError(f"error fetching deriving keys: {exc}") from exc
 
         if resp is None:
             raise KeyProviderError("got nil response from transit")
@@ -169,9 +167,7 @@ class ScheduledKeyProvider(KeyProvider):
             try:
                 dek_bytes = base64.b64decode(plaintext_b64)
             except Exception as exc:
-                raise KeyProviderError(
-                    f"error base64 decoding dek: {exc}"
-                ) from exc
+                raise KeyProviderError(f"error base64 decoding dek: {exc}") from exc
 
             kp = KeyPair(key_version=version, edk=edk_bytes, dek=dek_bytes)
             slots[key_index] = kp

@@ -100,7 +100,9 @@ def test_new_transit_key_provider_key_not_found(vault_client, transit_backend) -
         )
 
 
-def test_new_transit_key_provider_zero_cache_size(vault_client, transit_backend) -> None:
+def test_new_transit_key_provider_zero_cache_size(
+    vault_client, transit_backend
+) -> None:
     """cache_size=0 is valid and produces no cache.
 
     Go: 'zero cache size' test case.
@@ -205,9 +207,7 @@ def v1_v2_ciphertexts(vault_client, transit_backend):
     (singular, older endpoint) to create known ciphertexts before rotating.
     """
     # v1 ciphertext — key is still at version 1
-    resp = vault_client.write(
-        f"{transit_backend}/datakey/plaintext/{TEST_KEY_NAME}"
-    )
+    resp = vault_client.write(f"{transit_backend}/datakey/plaintext/{TEST_KEY_NAME}")
     v1_ct: str = resp["data"]["ciphertext"]
     v1_pt_b64: str = resp["data"]["plaintext"]
     v1_key = base64.b64decode(v1_pt_b64)
@@ -216,9 +216,7 @@ def v1_v2_ciphertexts(vault_client, transit_backend):
     vault_client.write(f"{transit_backend}/keys/{TEST_KEY_NAME}/rotate")
 
     # v2 ciphertext
-    resp = vault_client.write(
-        f"{transit_backend}/datakey/plaintext/{TEST_KEY_NAME}"
-    )
+    resp = vault_client.write(f"{transit_backend}/datakey/plaintext/{TEST_KEY_NAME}")
     v2_ct: str = resp["data"]["ciphertext"]
     v2_pt_b64: str = resp["data"]["plaintext"]
     v2_key = base64.b64decode(v2_pt_b64)
@@ -260,7 +258,9 @@ def test_decrypt_data_key_v2(vault_client, transit_backend, v1_v2_ciphertexts) -
     assert provider.decrypt_data_key(v2_ct) == v2_key
 
 
-def test_decrypt_data_key_cache_hit(vault_client, transit_backend, v1_v2_ciphertexts) -> None:
+def test_decrypt_data_key_cache_hit(
+    vault_client, transit_backend, v1_v2_ciphertexts
+) -> None:
     """Cache hit bypasses Vault; corrupting key_name still succeeds.
 
     Go: the cache-hit assertion block in TestDecryptKeyPair_transitKeyProvider.

@@ -114,7 +114,9 @@ def test_new_scheduled_key_provider_validation(
         ScheduledKeyProvider(ProviderConfig(**base))
 
 
-def test_new_scheduled_key_provider_key_not_found(vault_client, transit_backend) -> None:
+def test_new_scheduled_key_provider_key_not_found(
+    vault_client, transit_backend
+) -> None:
     """Non-existent key name raises ValueError('key not found').
 
     Go: 'invalid key name' case.
@@ -133,7 +135,9 @@ def test_new_scheduled_key_provider_key_not_found(vault_client, transit_backend)
         )
 
 
-def test_new_scheduled_key_provider_zero_cache_size(vault_client, transit_backend) -> None:
+def test_new_scheduled_key_provider_zero_cache_size(
+    vault_client, transit_backend
+) -> None:
     """cache_size=0 is valid and produces no LRU cache.
 
     Go: 'zero cache size' case.
@@ -260,7 +264,9 @@ def test_decrypt_cache_hit_after_key_corruption(vault_client, transit_backend) -
     assert provider.decrypt_data_key(ciphertext) == kp.dek
 
 
-def test_decrypt_without_cache_fails_on_vault_error(vault_client, transit_backend) -> None:
+def test_decrypt_without_cache_fails_on_vault_error(
+    vault_client, transit_backend
+) -> None:
     """Without cache, decrypt of a truncated ciphertext fails.
 
     Go: 'this should fail without caching' with ciphertext[1:] in
