@@ -7,7 +7,8 @@ Python equivalents of Go's KeyProvider interface, KeyPair struct, and
 ProviderConfig struct from key_provider.go.
 
 Concrete providers (TransitKeyProvider, ScheduledKeyProvider) live in
-PR 3 and depend on a live Vault client.  Only the client-free parts land here.
+_transit_key_provider.py and _scheduled_key_provider.py and depend on a
+live Vault client.  Only the client-free parts land here.
 """
 
 from __future__ import annotations
@@ -17,7 +18,10 @@ import datetime
 import logging
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    import hvac  # noqa: F401
 
 from vault_envelope._proto.envelope_encryption_pb2 import KeyData
 from vault_envelope.exceptions import KeyProviderError
@@ -157,3 +161,53 @@ def _to_transit_ciphertext(version: int, ciphertext: bytes) -> str:
     Go: fmt.Sprintf("vault:v%d:%s", version, base64.StdEncoding.EncodeToString(ciphertext))
     """
     return f"vault:v{version}:{base64.b64encode(ciphertext).decode()}"
+
+
+# ── Shared config validation ───────────────────────────────────────────────────
+# Go equivalent: checkCommonConfig in key_provider.go
+
+
+def _check_common_config(config: ProviderConfig) -> None:
+    """Validate the fields that are common to both concrete key providers.
+
+    Raises ValueError with exact Go-parity messages on any invalid field.
+    Also verifies the key exists in Vault and, when a non-zero KeyVersion is
+    requested, that the version is present in the key's version map.
+
+    Go: checkCommonConfig(config ProviderConfig) error
+    """
+    if config.client is None:
+        raise ValueError("missing client")
+
+    if config.cache_size < 0:
+        raise ValueError("cache size must not be negative")
+
+    if config.backend == "":
+        raise ValueError("missing backend")
+
+    if config.key_name == "":
+        raise ValueError("missing key name")
+
+    if config.key_bits != 0 and config.key_bits not in (128, 256, 512):
+        raise ValueError("invalid key size: must be 128, 256, or 512")
+
+    # Read the key metadata from Vault to confirm it exists.
+    # Go: config.Client.Logical().Read(fmt.Sprintf("%s/keys/%s", backend, keyName))
+    import hvac.exceptions
+
+    try:
+        resp = config.client.read(f"{config.backend}/keys/{config.key_name}")
+    except hvac.exceptions.InvalidPath:
+        raise ValueError("key not found") from None
+    except Exception as exc:
+        raise ValueError(f"error reading key: {exc}") from exc
+
+    if resp is None:
+        raise ValueError("key not found")
+
+    if config.key_version > 0:
+        keys = resp.get("data", {}).get("keys", {})
+        if str(config.key_version) not in keys:
+            raise ValueError(
+                f"invalid key version {config.key_version} for key {config.key_name}"
+            )

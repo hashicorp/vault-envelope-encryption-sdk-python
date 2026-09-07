@@ -8,7 +8,13 @@ location::
 
     from vault_envelope import new_encrypting_writer, new_decrypting_reader
     from vault_envelope import KeyProvider, KeyPair, ProviderConfig
+    from vault_envelope import TransitKeyProvider, ScheduledKeyProvider
     from vault_envelope import EnvelopeError, DecryptionError
+
+The concrete Vault-backed providers (TransitKeyProvider, ScheduledKeyProvider)
+require the ``vault`` optional extras::
+
+    pip install pytfe[vault]
 
 A module-level logger is created here but no handlers are attached — library
 convention requires callers to configure logging.
@@ -24,6 +30,11 @@ from vault_envelope._constants import (
     MAGIC,
     VERSION,
 )
+from vault_envelope._scheduled_key_provider import ScheduledKeyProvider
+
+# Concrete Vault-backed providers — require the ``vault`` extras.
+# Hard-fail at import time with a clear message when hvac/cachetools are absent.
+from vault_envelope._transit_key_provider import TransitKeyProvider
 
 # Core streaming API
 from vault_envelope.encryption import (
@@ -61,10 +72,13 @@ __all__ = [
     "read_header",
     "write_preamble",
     "header_to_map",
-    # Key provider
+    # Key provider ABC and data types
     "KeyProvider",
     "KeyPair",
     "ProviderConfig",
+    # Concrete Vault-backed providers
+    "TransitKeyProvider",
+    "ScheduledKeyProvider",
     # Exceptions
     "EnvelopeError",
     "InvalidMagicError",

@@ -71,3 +71,47 @@ jobs:
 
       - name: Step 8 — Multi-segment streaming
         run: python3.12 python_tink_verify/step8_multi_segment.py
+
+  python-acceptance:
+    name: python-acceptance vault_image:${{ matrix.image }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        image:
+          - "vault-enterprise:1.21.0-ent"
+          - "vault-enterprise:latest"
+    services:
+      vault:
+        image: hashicorp/${{ matrix.image }}
+        env:
+          VAULT_DEV_ROOT_TOKEN_ID: root
+          VAULT_LICENSE: ${{ secrets.VAULT_LICENSE }}
+        options: >-
+          --health-cmd "VAULT_ADDR=http://127.0.0.1:8200 vault status"
+          --health-interval 1s
+          --health-timeout 5s
+          --health-retries 5
+        ports:
+          - 8200:8200
+
+    env:
+      VAULT_ADDR: "http://localhost:8200"
+      VAULT_TOKEN: "root"
+
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies (dev + vault extras)
+        run: |
+          python -m pip install --upgrade pip
+          make acceptance-install
+
+      - name: Run acceptance tests
+        run: |
+          .venv/bin/pytest tests/test_transit_key_provider.py tests/test_scheduled_key_provider.py -v

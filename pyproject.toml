@@ -131,6 +131,14 @@ ignore_missing_imports = true
 module = ["vault_envelope._proto.*"]
 ignore_errors = true
 
+[[tool.mypy.overrides]]
+module = ["hvac.*"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = ["cachetools.*"]
+ignore_missing_imports = true
+
 [tool.hatch.build.targets.sdist]
 include = [
     "src/**",
