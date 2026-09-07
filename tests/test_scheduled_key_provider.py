@@ -28,7 +28,7 @@ TEST_BACKEND = "transit"
 
 # Fake raw DEK material (32 bytes = 256-bit default).
 _FAKE_DEK = b"D" * 32
-_FAKE_EDK_BYTES = b"\xAA\xBB\xCC\xDD"
+_FAKE_EDK_BYTES = b"\xaa\xbb\xcc\xdd"
 
 
 def _key_read_response(versions: list[int] | None = None) -> dict:
@@ -335,7 +335,7 @@ def test_decrypt_vault_fallback_for_out_of_window_edk() -> None:
     provider = _make_provider(client, cache_size=1)
 
     # Build a ciphertext that was never in the edk_map (e.g. from a past window).
-    out_of_window_ct = _to_transit_ciphertext(1, b"\xFF\xFE\xFD\xFC")
+    out_of_window_ct = _to_transit_ciphertext(1, b"\xff\xfe\xfd\xfc")
 
     dek = provider.decrypt_data_key(out_of_window_ct)
     assert dek == _FAKE_DEK
@@ -358,7 +358,7 @@ def test_decrypt_without_cache_vault_fallback_fails() -> None:
     provider._edk_map.clear()
 
     with pytest.raises((KeyProviderError, ValueError)):
-        provider.decrypt_data_key(_to_transit_ciphertext(1, b"\xFF\xFE\xFD\xFC"))
+        provider.decrypt_data_key(_to_transit_ciphertext(1, b"\xff\xfe\xfd\xfc"))
 
 
 def test_decrypt_invalid_ciphertext_raises() -> None:

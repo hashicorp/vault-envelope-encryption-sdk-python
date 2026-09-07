@@ -10,8 +10,7 @@ All Vault interactions are replaced with a mock client whose ``write`` and
 from __future__ import annotations
 
 import base64
-import datetime
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -71,12 +70,19 @@ def _make_client(
     """Build a mock hvac client with sensible defaults."""
     client = MagicMock()
     client.namespace = namespace
-    client.read.return_value = read_response if read_response is not None else _key_read_response()
-    client.write.return_value = write_response if write_response is not None else _datakeys_response(_FAKE_DEK_32)
+    client.read.return_value = (
+        read_response if read_response is not None else _key_read_response()
+    )
+    client.write.return_value = (
+        write_response
+        if write_response is not None
+        else _datakeys_response(_FAKE_DEK_32)
+    )
     return client
 
 
 # ── _check_common_config: patch hvac.exceptions so no real hvac needed ────────
+
 
 @pytest.fixture(autouse=True)
 def _patch_hvac_exceptions():
@@ -215,7 +221,9 @@ def test_new_transit_key_provider_zero_cache_size() -> None:
         (0, 0, 1, _FAKE_DEK_32, 2),
     ],
 )
-def test_get_key_pair(bits, key_version, cache_size, dek_bytes, expected_version) -> None:
+def test_get_key_pair(
+    bits, key_version, cache_size, dek_bytes, expected_version
+) -> None:
     """get_key_pair() returns a KeyPair with correct DEK length and version."""
     client = _make_client(
         read_response=_key_read_response([1, 2]),
