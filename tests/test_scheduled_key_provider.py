@@ -361,6 +361,31 @@ def test_decrypt_without_cache_vault_fallback_fails() -> None:
         provider.decrypt_data_key(_to_transit_ciphertext(1, b"\xff\xfe\xfd\xfc"))
 
 
+def test_decrypt_without_cache_truncated_ciphertext_fails() -> None:
+    """Without cache, truncated ciphertext not in edk_map forces Vault fallback which fails.
+
+    Go: 'this should fail without caching' with ciphertext[1:] in
+    TestDecryptKeyPair_scheduledKeyProvider.
+    """
+    client = _make_client()
+    provider = _make_provider(client, cache_size=0)
+
+    kp = provider.get_key_pair()
+    ciphertext = _to_transit_ciphertext(kp.key_version, kp.edk)
+
+    # First decrypt succeeds (served from edk_map).
+    assert provider.decrypt_data_key(ciphertext) == kp.dek
+    assert provider._cache is None
+
+    # Corrupt key name so any Vault fallback fails.
+    provider._key_name = "bad-key"
+    client.write.side_effect = Exception("vault error")
+
+    # Truncated ciphertext is not in the edk_map — forces failing Vault call.
+    with pytest.raises((KeyProviderError, ValueError)):
+        provider.decrypt_data_key(ciphertext[1:])
+
+
 def test_decrypt_invalid_ciphertext_raises() -> None:
     """Completely invalid ciphertext string raises before touching Vault."""
     client = _make_client()

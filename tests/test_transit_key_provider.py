@@ -361,8 +361,24 @@ def test_decrypt_data_key_no_cache_fails_after_corruption() -> None:
         provider.decrypt_data_key(_FAKE_CIPHERTEXT_V1)
 
 
+def test_decrypt_data_key_empty_ciphertext_raises() -> None:
+    """Empty ciphertext raises before touching Vault.
+
+    Go: 'empty ciphertext' case in TestDecryptKeyPair_transitKeyProvider.
+    """
+    client = _make_client()
+    provider = TransitKeyProvider(
+        ProviderConfig(client=client, key_name=TEST_KEY_NAME, backend=TEST_BACKEND)
+    )
+    with pytest.raises((KeyProviderError, ValueError)):
+        provider.decrypt_data_key("")
+
+
 def test_decrypt_data_key_invalid_ciphertext_raises() -> None:
-    """Completely malformed ciphertext raises before touching Vault."""
+    """Completely malformed ciphertext raises before touching Vault.
+
+    Go: 'invalid ciphertext' case in TestDecryptKeyPair_transitKeyProvider.
+    """
     client = _make_client()
     provider = TransitKeyProvider(
         ProviderConfig(client=client, key_name=TEST_KEY_NAME, backend=TEST_BACKEND)
