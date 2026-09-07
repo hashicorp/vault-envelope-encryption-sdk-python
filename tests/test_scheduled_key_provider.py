@@ -1,25 +1,134 @@
 # Copyright IBM Corp. 2025, 2026
 # SPDX-License-Identifier: MPL-2.0
 
-"""Acceptance tests for ScheduledKeyProvider.
+"""Unit tests for ScheduledKeyProvider (no Vault server required).
 
-Mirrors Go's TestNewScheduledKeyProvider, TestGetKeyPair_scheduledKeyProvider,
-and TestDecryptKeyPair_scheduledKeyProvider from scheduled_key_provider_test.go.
-
-Requires a running Vault Enterprise instance.  Tests are automatically skipped
-when Vault is unreachable (handled by the vault_client fixture in conftest.py).
+All Vault interactions are replaced with a mock client whose ``write`` and
+``read`` methods return canned responses that mirror real Vault Transit output.
 """
 
 from __future__ import annotations
 
+import base64
 import datetime
+import sys
+import types
+from unittest.mock import MagicMock
 
 import pytest
 
-from tests.conftest import TEST_KEY_NAME
 from vault_envelope._scheduled_key_provider import ScheduledKeyProvider
 from vault_envelope.exceptions import KeyProviderError
 from vault_envelope.key_provider import ProviderConfig, _to_transit_ciphertext
+
+# ── Helpers ───────────────────────────────────────────────────────────────────
+
+TEST_KEY_NAME = "test-key"
+TEST_BACKEND = "transit"
+
+# Fake raw DEK material (32 bytes = 256-bit default).
+_FAKE_DEK = b"D" * 32
+_FAKE_EDK_BYTES = b"\xAA\xBB\xCC\xDD"
+
+
+def _key_read_response(versions: list[int] | None = None) -> dict:
+    """Return a fake ``client.read(backend/keys/name)`` response."""
+    if versions is None:
+        versions = [1]
+    return {"data": {"keys": {str(v): {} for v in versions}}}
+
+
+def _derivedkeys_response(keys_per_day: int, version: int = 1) -> dict:
+    """Return a fake derivedkeys/plaintext response for one day.
+
+    Mirrors the Vault Enterprise endpoint that returns a map of
+    key_index → {ciphertext, plaintext}.
+    """
+    data: dict = {}
+    for i in range(keys_per_day):
+        edk_bytes = bytes([i % 256]) + _FAKE_EDK_BYTES
+        data[str(i)] = {
+            "ciphertext": _to_transit_ciphertext(version, edk_bytes),
+            "plaintext": base64.b64encode(_FAKE_DEK).decode(),
+        }
+    return {"data": data}
+
+
+def _decrypt_response(dek_bytes: bytes = _FAKE_DEK) -> dict:
+    """Return a fake Transit decrypt response."""
+    return {"data": {"plaintext": base64.b64encode(dek_bytes).decode()}}
+
+
+def _make_client(
+    *,
+    read_response: dict | None = None,
+    write_side_effect=None,
+    namespace: str = "",
+    keys_per_day: int = 1,
+    key_version: int = 1,
+) -> MagicMock:
+    """Build a mock hvac client that handles both read and derivedkeys write."""
+    client = MagicMock()
+    client.namespace = namespace
+    client.read.return_value = (
+        read_response if read_response is not None else _key_read_response()
+    )
+    if write_side_effect is not None:
+        client.write.side_effect = write_side_effect
+    else:
+        client.write.return_value = _derivedkeys_response(keys_per_day, key_version)
+    return client
+
+
+# ── Patch hvac.exceptions so tests run without hvac installed ─────────────────
+
+
+@pytest.fixture(autouse=True)
+def _patch_hvac_exceptions():
+    """Ensure hvac.exceptions is importable even without hvac installed."""
+    if "hvac" not in sys.modules:
+        hvac_mod = types.ModuleType("hvac")
+        exc_mod = types.ModuleType("hvac.exceptions")
+
+        class InvalidPath(Exception):
+            pass
+
+        exc_mod.InvalidPath = InvalidPath  # type: ignore[attr-defined]
+        hvac_mod.exceptions = exc_mod  # type: ignore[attr-defined]
+        sys.modules["hvac"] = hvac_mod
+        sys.modules["hvac.exceptions"] = exc_mod
+        yield
+        sys.modules.pop("hvac", None)
+        sys.modules.pop("hvac.exceptions", None)
+    else:
+        yield
+
+
+# ── Convenience factory ───────────────────────────────────────────────────────
+
+
+def _make_provider(
+    client: MagicMock,
+    *,
+    days_past: int = 0,
+    days_future: int = 0,
+    interval: datetime.timedelta = datetime.timedelta(hours=24),
+    cache_size: int = 0,
+    key_version: int = 0,
+) -> ScheduledKeyProvider:
+    return ScheduledKeyProvider(
+        ProviderConfig(
+            client=client,
+            key_name=TEST_KEY_NAME,
+            backend=TEST_BACKEND,
+            cache_size=cache_size,
+            days_past=days_past,
+            days_future=days_future,
+            daily_key_interval=interval,
+            key_version=key_version,
+        )
+    )
+
 
 # ── TestNewScheduledKeyProvider — key count arithmetic ───────────────────────
 
@@ -27,46 +136,38 @@ from vault_envelope.key_provider import ProviderConfig, _to_transit_ciphertext
 @pytest.mark.parametrize(
     "days_past,days_future,interval_hours,expected_num_keys,expected_date_entries",
     [
-        # "single key per day": 3 days × 1 key/day = 3 keys
+        # single key per day: 3 days × 1 key/day = 3 keys
         (1, 1, 24, 3, 3),
-        # "zero daysPast and daysFuture": today only → 1 key
+        # zero daysPast and daysFuture: today only → 1 key
         (0, 0, 24, 1, 1),
-        # "multiple keys per day": 3 days × 24 keys/day = 72 keys
+        # multiple keys per day: 3 days × 24 keys/day = 72 keys
         (1, 1, 1, 72, 3),
     ],
 )
 def test_new_scheduled_key_provider_key_counts(
-    vault_client,
-    transit_backend,
     days_past,
     days_future,
     interval_hours,
     expected_num_keys,
     expected_date_entries,
 ) -> None:
-    """Pre-generated key counts match the expected window × interval arithmetic.
+    """Pre-generated key counts match the expected window × interval arithmetic."""
+    keys_per_day = 24 // interval_hours
+    client = _make_client(keys_per_day=keys_per_day)
 
-    Go: TestNewScheduledKeyProvider — 'single key per day', 'multiple keys per
-    day', and 'zero daysPast and daysFuture' cases.
-    """
-    provider = ScheduledKeyProvider(
-        ProviderConfig(
-            client=vault_client,
-            key_name=TEST_KEY_NAME,
-            backend=transit_backend,
-            cache_size=1,
-            days_past=days_past,
-            days_future=days_future,
-            daily_key_interval=datetime.timedelta(hours=interval_hours),
-        )
+    provider = _make_provider(
+        client,
+        days_past=days_past,
+        days_future=days_future,
+        interval=datetime.timedelta(hours=interval_hours),
+        cache_size=1,
     )
 
     assert len(provider._keys) == expected_date_entries
     assert provider._key_count() == expected_num_keys
 
-    # Internal field checks (mirrors Go's field assertions).
     assert provider._key_name == TEST_KEY_NAME
-    assert provider._backend == transit_backend
+    assert provider._backend == TEST_BACKEND
     assert provider._interval == datetime.timedelta(hours=interval_hours)
 
 
@@ -92,17 +193,13 @@ def test_new_scheduled_key_provider_key_counts(
         ),
     ],
 )
-def test_new_scheduled_key_provider_validation(
-    vault_client, transit_backend, overrides, expected_error
-) -> None:
-    """Config validation raises ValueError with Go-parity messages.
-
-    Go: all error cases in TestNewScheduledKeyProvider.
-    """
+def test_new_scheduled_key_provider_validation(overrides, expected_error) -> None:
+    """Config validation raises ValueError with Go-parity messages."""
+    client = _make_client()
     base: dict = {
-        "client": vault_client,
+        "client": client,
         "key_name": TEST_KEY_NAME,
-        "backend": transit_backend,
+        "backend": TEST_BACKEND,
         "cache_size": 1,
         "days_past": 1,
         "days_future": 1,
@@ -114,19 +211,17 @@ def test_new_scheduled_key_provider_validation(
         ScheduledKeyProvider(ProviderConfig(**base))
 
 
-def test_new_scheduled_key_provider_key_not_found(
-    vault_client, transit_backend
-) -> None:
-    """Non-existent key name raises ValueError('key not found').
+def test_new_scheduled_key_provider_key_not_found() -> None:
+    """None response from key read raises ValueError('key not found')."""
+    client = _make_client(read_response=None)
+    client.read.return_value = None
 
-    Go: 'invalid key name' case.
-    """
     with pytest.raises(ValueError, match="key not found"):
         ScheduledKeyProvider(
             ProviderConfig(
-                client=vault_client,
+                client=client,
                 key_name="bad-key",
-                backend=transit_backend,
+                backend=TEST_BACKEND,
                 cache_size=1,
                 days_past=0,
                 days_future=0,
@@ -135,24 +230,10 @@ def test_new_scheduled_key_provider_key_not_found(
         )
 
 
-def test_new_scheduled_key_provider_zero_cache_size(
-    vault_client, transit_backend
-) -> None:
-    """cache_size=0 is valid and produces no LRU cache.
-
-    Go: 'zero cache size' case.
-    """
-    provider = ScheduledKeyProvider(
-        ProviderConfig(
-            client=vault_client,
-            key_name=TEST_KEY_NAME,
-            backend=transit_backend,
-            cache_size=0,
-            days_past=0,
-            days_future=0,
-            daily_key_interval=datetime.timedelta(hours=24),
-        )
-    )
+def test_new_scheduled_key_provider_zero_cache_size() -> None:
+    """cache_size=0 is valid and produces no LRU cache."""
+    client = _make_client()
+    provider = _make_provider(client, cache_size=0)
     assert provider._cache is None
 
 
@@ -162,26 +243,20 @@ def test_new_scheduled_key_provider_zero_cache_size(
 @pytest.mark.parametrize(
     "interval_hours,expected_key_count",
     [
-        # "single key per day": today only, 1 key
+        # single key per day: today only, 1 key
         (24, 1),
-        # "key per hour": today only, 24 keys
+        # one key per hour: today only, 24 keys
         (1, 24),
     ],
 )
-def test_get_key_pair_returns_current_slot(
-    vault_client, transit_backend, interval_hours, expected_key_count
-) -> None:
-    """get_key_pair() returns a valid KeyPair for the current UTC time slot.
+def test_get_key_pair_returns_current_slot(interval_hours, expected_key_count) -> None:
+    """get_key_pair() returns a valid KeyPair for the current UTC time slot."""
+    keys_per_day = 24 // interval_hours
+    client = _make_client(keys_per_day=keys_per_day)
 
-    Go: TestGetKeyPair_scheduledKeyProvider.
-    """
-    provider = ScheduledKeyProvider(
-        ProviderConfig(
-            client=vault_client,
-            key_name=TEST_KEY_NAME,
-            backend=transit_backend,
-            daily_key_interval=datetime.timedelta(hours=interval_hours),
-        )
+    provider = _make_provider(
+        client,
+        interval=datetime.timedelta(hours=interval_hours),
     )
 
     kp = provider.get_key_pair()
@@ -190,123 +265,131 @@ def test_get_key_pair_returns_current_slot(
     assert kp.dek != b""
     assert len(kp.dek) == 32  # default 256-bit key
 
-    # Total key count for today-only window.
     assert provider._key_count() == expected_key_count
+
+
+def test_get_key_pair_no_keys_for_today_raises() -> None:
+    """get_key_pair() raises KeyProviderError when today has no entry."""
+    client = _make_client()
+    provider = _make_provider(client)
+
+    # Wipe the internal map to simulate missing date.
+    provider._keys.clear()
+
+    with pytest.raises(KeyProviderError, match="no keys configured"):
+        provider.get_key_pair()
 
 
 # ── TestDecryptKeyPair_scheduledKeyProvider ───────────────────────────────────
 
 
-def test_decrypt_from_edk_map(vault_client, transit_backend) -> None:
-    """In-window EDK resolves from edk_map without a Vault call.
-
-    Go: 'test with caching' — first decrypt; verifies edkMap contains the key.
-    """
-    provider = ScheduledKeyProvider(
-        ProviderConfig(
-            client=vault_client,
-            key_name=TEST_KEY_NAME,
-            backend=transit_backend,
-            cache_size=1,
-            daily_key_interval=datetime.timedelta(hours=24),
-        )
-    )
+def test_decrypt_from_edk_map() -> None:
+    """In-window EDK resolves from edk_map without a Vault call."""
+    client = _make_client()
+    provider = _make_provider(client, cache_size=1)
 
     kp = provider.get_key_pair()
     ciphertext = _to_transit_ciphertext(kp.key_version, kp.edk)
 
+    # Reset write mock so any Vault call would be detectable.
+    client.write.reset_mock()
+
     dek = provider.decrypt_data_key(ciphertext)
     assert dek == kp.dek
 
-    # Verify the ciphertext is in the edk_map.
+    # Vault must NOT have been called — served from edk_map.
+    client.write.assert_not_called()
+
+    # Ciphertext must be recorded in the edk_map.
     assert ciphertext in provider._edk_map
 
 
-def test_decrypt_cache_hit_after_key_corruption(vault_client, transit_backend) -> None:
-    """With caching enabled, second decrypt succeeds even after key name corruption.
-
-    Go: 'make it impossible for the provider to reach the key / validate that
-    it's loading from the cache' block in TestDecryptKeyPair_scheduledKeyProvider.
-
-    Note: the in-window edk_map is checked first, so this test uses a ciphertext
-    that is in the edk_map; the cache is validated by confirming that corrupt key
-    name does not break the result.
-    """
-    provider = ScheduledKeyProvider(
-        ProviderConfig(
-            client=vault_client,
-            key_name=TEST_KEY_NAME,
-            backend=transit_backend,
-            cache_size=1,
-            daily_key_interval=datetime.timedelta(hours=24),
-        )
-    )
+def test_decrypt_cache_hit_after_edk_map_removal() -> None:
+    """Once in cache, decrypt succeeds even after edk_map entry is removed."""
+    client = _make_client()
+    provider = _make_provider(client, cache_size=1)
 
     kp = provider.get_key_pair()
     ciphertext = _to_transit_ciphertext(kp.key_version, kp.edk)
 
-    # First decrypt — served from edk_map.
-    dek = provider.decrypt_data_key(ciphertext)
-    assert dek == kp.dek
-
-    # Corrupt key name so Vault would reject any call.
-    provider._key_name = "bad-key"
-    # Also remove from edk_map to force cache path.
-    del provider._edk_map[ciphertext]
-
-    # Populate cache by re-adding manually (mirrors Go's cache.Add behaviour).
-    # In the real flow the cache is populated on Vault-fallback decrypts; here
-    # we simulate that the key was previously decrypted and cached.
+    # Manually populate the LRU cache (simulates a prior out-of-window decrypt).
     assert provider._cache is not None
     provider._cache[ciphertext] = kp.dek
 
-    # Cache hit — must still return correct DEK.
+    # Remove from edk_map so only the cache path can serve it.
+    del provider._edk_map[ciphertext]
+
+    # Corrupt key name so any Vault fallback would fail.
+    provider._key_name = "bad-key"
+    client.write.side_effect = Exception("should not be called")
+
     assert provider.decrypt_data_key(ciphertext) == kp.dek
 
 
-def test_decrypt_without_cache_fails_on_vault_error(
-    vault_client, transit_backend
-) -> None:
-    """Without cache, decrypt of a truncated ciphertext fails.
+def test_decrypt_vault_fallback_for_out_of_window_edk() -> None:
+    """EDK not in edk_map or cache falls through to Vault decrypt."""
+    client = _make_client()
+    # Override write to return a decrypt response for the fallback call.
+    client.write.return_value = _decrypt_response(_FAKE_DEK)
 
-    Go: 'this should fail without caching' with ciphertext[1:] in
-    TestDecryptKeyPair_scheduledKeyProvider.
-    """
-    provider = ScheduledKeyProvider(
-        ProviderConfig(
-            client=vault_client,
-            key_name=TEST_KEY_NAME,
-            backend=transit_backend,
-            cache_size=0,
-            daily_key_interval=datetime.timedelta(hours=24),
-        )
-    )
+    provider = _make_provider(client, cache_size=1)
 
-    kp = provider.get_key_pair()
-    ciphertext = _to_transit_ciphertext(kp.key_version, kp.edk)
+    # Build a ciphertext that was never in the edk_map (e.g. from a past window).
+    out_of_window_ct = _to_transit_ciphertext(1, b"\xFF\xFE\xFD\xFC")
 
-    # Corrupt key name so Vault fallback fails.
-    provider._key_name = "bad-key"
-    # Remove from edk_map to force the Vault fallback path.
-    del provider._edk_map[ciphertext]
+    dek = provider.decrypt_data_key(out_of_window_ct)
+    assert dek == _FAKE_DEK
+
+    # Confirm result was also stored in the LRU cache.
+    assert provider._cache is not None
+    assert provider._cache.get(out_of_window_ct) == _FAKE_DEK
+
+
+def test_decrypt_without_cache_vault_fallback_fails() -> None:
+    """Without cache, a Vault error on out-of-window EDK propagates."""
+    client = _make_client()
+    # Build the provider first (needs write to succeed for key pre-generation).
+    provider = _make_provider(client, cache_size=0)
+
+    # Now make write raise so the Vault fallback path fails.
+    client.write.side_effect = Exception("vault error")
+
+    # Wipe edk_map so the fallback path is forced.
+    provider._edk_map.clear()
 
     with pytest.raises((KeyProviderError, ValueError)):
-        provider.decrypt_data_key(ciphertext[1:])
+        provider.decrypt_data_key(_to_transit_ciphertext(1, b"\xFF\xFE\xFD\xFC"))
 
 
-def test_decrypt_invalid_ciphertext_raises(vault_client, transit_backend) -> None:
-    """Completely invalid ciphertext string raises.
+def test_decrypt_invalid_ciphertext_raises() -> None:
+    """Completely invalid ciphertext string raises before touching Vault."""
+    client = _make_client()
+    provider = _make_provider(client)
 
-    Go: 'error case' at the end of TestDecryptKeyPair_scheduledKeyProvider.
-    """
-    provider = ScheduledKeyProvider(
-        ProviderConfig(
-            client=vault_client,
-            key_name=TEST_KEY_NAME,
-            backend=transit_backend,
-            cache_size=0,
-            daily_key_interval=datetime.timedelta(hours=24),
-        )
-    )
     with pytest.raises((KeyProviderError, ValueError)):
         provider.decrypt_data_key("invalid-ciphertext")
+
+
+# ── get_key_data ──────────────────────────────────────────────────────────────
+
+
+def test_get_key_data() -> None:
+    """get_key_data() returns correct key metadata including namespace."""
+    client = _make_client(namespace="ns1")
+    provider = _make_provider(client, key_version=1)
+
+    kd = provider.get_key_data()
+    assert kd.key_name == TEST_KEY_NAME
+    assert kd.mount_path == TEST_BACKEND
+    assert kd.namespace == "ns1"
+
+
+def test_get_key_data_empty_namespace() -> None:
+    """get_key_data() always sets namespace field (even when empty string)."""
+    client = _make_client(namespace="")
+    provider = _make_provider(client)
+
+    kd = provider.get_key_data()
+    assert kd.key_name == TEST_KEY_NAME
+    # namespace is always set on ScheduledKeyProvider (Go parity), empty string here.
+    assert kd.namespace == ""

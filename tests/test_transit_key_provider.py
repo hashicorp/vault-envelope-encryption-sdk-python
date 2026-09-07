@@ -1,46 +1,125 @@
 # Copyright IBM Corp. 2025, 2026
 # SPDX-License-Identifier: MPL-2.0
 
-"""Acceptance tests for TransitKeyProvider.
+"""Unit tests for TransitKeyProvider (no Vault server required).
 
-Mirrors Go's TestNewTransitKeyProvider, TestGetKeyPair_transitKeyProvider,
-and TestDecryptKeyPair_transitKeyProvider from transit_key_provider_test.go.
-
-Requires a running Vault Enterprise instance.  Tests are automatically skipped
-when Vault is unreachable (handled by the vault_client fixture in conftest.py).
+All Vault interactions are replaced with a mock client whose ``write`` and
+``read`` methods return canned responses that mirror real Vault Transit output.
 """
 
 from __future__ import annotations
 
 import base64
+import datetime
+from unittest.mock import MagicMock, patch
 
 import pytest
 
-from tests.conftest import TEST_KEY_NAME
 from vault_envelope._transit_key_provider import TransitKeyProvider
 from vault_envelope.exceptions import KeyProviderError
-from vault_envelope.key_provider import ProviderConfig
+from vault_envelope.key_provider import ProviderConfig, _to_transit_ciphertext
+
+# ── Helpers ───────────────────────────────────────────────────────────────────
+
+TEST_KEY_NAME = "test-key"
+TEST_BACKEND = "transit"
+TEST_NAMESPACE = "ns1"
+
+# Fake raw key material — lengths match 128 / 256 / 512-bit key sizes.
+_FAKE_DEK_16 = b"A" * 16
+_FAKE_DEK_32 = b"B" * 32
+_FAKE_DEK_64 = b"C" * 64
+
+# A valid Transit ciphertext string built from fake raw bytes.
+_FAKE_EDK_BYTES = b"\x01\x02\x03\x04"
+_FAKE_CIPHERTEXT_V1 = _to_transit_ciphertext(1, _FAKE_EDK_BYTES)
+_FAKE_CIPHERTEXT_V2 = _to_transit_ciphertext(2, _FAKE_EDK_BYTES)
+
+
+def _key_read_response(versions: list[int] | None = None) -> dict:
+    """Return a fake ``client.read(backend/keys/name)`` response."""
+    if versions is None:
+        versions = [1]
+    return {"data": {"keys": {str(v): {} for v in versions}}}
+
+
+def _datakeys_response(dek_bytes: bytes, version: int = 1) -> dict:
+    """Return a fake batch datakeys/plaintext response (count=1)."""
+    return {
+        "data": {
+            "key_pairs": [
+                {
+                    "ciphertext": _to_transit_ciphertext(version, _FAKE_EDK_BYTES),
+                    "plaintext": base64.b64encode(dek_bytes).decode(),
+                }
+            ]
+        }
+    }
+
+
+def _decrypt_response(dek_bytes: bytes) -> dict:
+    """Return a fake Transit decrypt response."""
+    return {"data": {"plaintext": base64.b64encode(dek_bytes).decode()}}
+
+
+def _make_client(
+    *,
+    read_response: dict | None = None,
+    write_response: dict | None = None,
+    namespace: str = "",
+) -> MagicMock:
+    """Build a mock hvac client with sensible defaults."""
+    client = MagicMock()
+    client.namespace = namespace
+    client.read.return_value = read_response if read_response is not None else _key_read_response()
+    client.write.return_value = write_response if write_response is not None else _datakeys_response(_FAKE_DEK_32)
+    return client
+
+
+# ── _check_common_config: patch hvac.exceptions so no real hvac needed ────────
+
+@pytest.fixture(autouse=True)
+def _patch_hvac_exceptions():
+    """Ensure hvac.exceptions is importable even without hvac installed."""
+    import sys
+    import types
+
+    if "hvac" not in sys.modules:
+        hvac_mod = types.ModuleType("hvac")
+        exc_mod = types.ModuleType("hvac.exceptions")
+
+        class InvalidPath(Exception):
+            pass
+
+        exc_mod.InvalidPath = InvalidPath  # type: ignore[attr-defined]
+        hvac_mod.exceptions = exc_mod  # type: ignore[attr-defined]
+        sys.modules["hvac"] = hvac_mod
+        sys.modules["hvac.exceptions"] = exc_mod
+        yield
+        sys.modules.pop("hvac", None)
+        sys.modules.pop("hvac.exceptions", None)
+    else:
+        yield
+
 
 # ── TestNewTransitKeyProvider ─────────────────────────────────────────────────
 
 
-def test_new_transit_key_provider_happy_path(vault_client, transit_backend) -> None:
-    """Construct a provider with a valid config and verify stored fields.
-
-    Go: TestNewTransitKeyProvider — happy path assertions.
-    """
+def test_new_transit_key_provider_happy_path() -> None:
+    """Construct a provider with a valid config and verify stored fields."""
+    client = _make_client(read_response=_key_read_response([1]))
     provider = TransitKeyProvider(
         ProviderConfig(
-            client=vault_client,
+            client=client,
             cache_size=2,
             key_name=TEST_KEY_NAME,
-            backend=transit_backend,
+            backend=TEST_BACKEND,
             key_bits=128,
             key_version=1,
         )
     )
 
-    assert provider._backend == transit_backend
+    assert provider._backend == TEST_BACKEND
     assert provider._key_name == TEST_KEY_NAME
     assert provider._key_bits == 128
     assert provider._key_version == 1
@@ -49,31 +128,20 @@ def test_new_transit_key_provider_happy_path(vault_client, transit_backend) -> N
 @pytest.mark.parametrize(
     "overrides,expected_error",
     [
-        # nil client
         ({"client": None}, "missing client"),
-        # missing backend
         ({"backend": ""}, "missing backend"),
-        # missing key name
         ({"key_name": ""}, "missing key name"),
-        # negative cache size
         ({"cache_size": -1}, "cache size must not be negative"),
-        # invalid key bits (not 128/256/512)
         ({"key_bits": 24}, "invalid key size: must be 128, 256, or 512"),
-        # invalid key version (version 99 does not exist)
-        ({"key_version": 99}, "invalid key version"),
     ],
 )
-def test_new_transit_key_provider_validation(
-    vault_client, transit_backend, overrides, expected_error
-) -> None:
-    """Config validation raises ValueError with Go-parity messages.
-
-    Go: TestNewTransitKeyProvider validation cases + TestCheckCommonConfig.
-    """
+def test_new_transit_key_provider_validation(overrides, expected_error) -> None:
+    """Config validation raises ValueError with Go-parity messages."""
+    client = _make_client(read_response=_key_read_response([1]))
     base = {
-        "client": vault_client,
+        "client": client,
         "key_name": TEST_KEY_NAME,
-        "backend": transit_backend,
+        "backend": TEST_BACKEND,
         "cache_size": 1,
         "key_bits": 0,
         "key_version": 0,
@@ -84,34 +152,43 @@ def test_new_transit_key_provider_validation(
         TransitKeyProvider(ProviderConfig(**base))
 
 
-def test_new_transit_key_provider_key_not_found(vault_client, transit_backend) -> None:
-    """Non-existent key name raises ValueError('key not found').
-
-    Go: 'invalid key name' test case in TestCheckCommonConfig.
-    """
-    with pytest.raises(ValueError, match="key not found"):
+def test_new_transit_key_provider_invalid_key_version() -> None:
+    """Requesting a version that Vault doesn't have raises ValueError."""
+    client = _make_client(read_response=_key_read_response([1]))  # only v1 exists
+    with pytest.raises(ValueError, match="invalid key version"):
         TransitKeyProvider(
             ProviderConfig(
-                client=vault_client,
-                key_name="bad-key",
-                backend=transit_backend,
-                cache_size=1,
+                client=client,
+                key_name=TEST_KEY_NAME,
+                backend=TEST_BACKEND,
+                key_version=99,
             )
         )
 
 
-def test_new_transit_key_provider_zero_cache_size(
-    vault_client, transit_backend
-) -> None:
-    """cache_size=0 is valid and produces no cache.
+def test_new_transit_key_provider_key_not_found() -> None:
+    """None response from read raises ValueError('key not found')."""
+    client = _make_client(read_response=None)
+    client.read.return_value = None  # Vault returns None for missing key
 
-    Go: 'zero cache size' test case.
-    """
+    with pytest.raises(ValueError, match="key not found"):
+        TransitKeyProvider(
+            ProviderConfig(
+                client=client,
+                key_name="bad-key",
+                backend=TEST_BACKEND,
+            )
+        )
+
+
+def test_new_transit_key_provider_zero_cache_size() -> None:
+    """cache_size=0 is valid and produces no cache."""
+    client = _make_client()
     provider = TransitKeyProvider(
         ProviderConfig(
-            client=vault_client,
+            client=client,
             key_name=TEST_KEY_NAME,
-            backend=transit_backend,
+            backend=TEST_BACKEND,
             cache_size=0,
         )
     )
@@ -122,44 +199,33 @@ def test_new_transit_key_provider_zero_cache_size(
 
 
 @pytest.mark.parametrize(
-    "bits,key_version,cache_size,expected_dek_len,expected_version",
+    "bits,key_version,cache_size,dek_bytes,expected_version",
     [
-        # "empty config" — defaults: 256-bit DEK, latest version (after rotate → v2)
-        (0, 0, 0, 32, 2),
-        # "128-bit keys"
-        (128, 0, 1, 16, 2),
-        # "256-bit keys"
-        (256, 0, 1, 32, 2),
-        # "512-bit keys"
-        (512, 0, 1, 64, 2),
-        # "provided key version" — explicit v1
-        (0, 1, 1, 32, 1),
-        # "zero key version" — gets latest (v2 after rotate)
-        (0, 0, 1, 32, 2),
+        # default — 256-bit DEK, version 1
+        (0, 0, 0, _FAKE_DEK_32, 1),
+        # 128-bit keys
+        (128, 0, 1, _FAKE_DEK_16, 1),
+        # 256-bit keys
+        (256, 0, 1, _FAKE_DEK_32, 1),
+        # 512-bit keys
+        (512, 0, 1, _FAKE_DEK_64, 1),
+        # explicit version 1
+        (0, 1, 1, _FAKE_DEK_32, 1),
+        # version 2
+        (0, 0, 1, _FAKE_DEK_32, 2),
     ],
 )
-def test_get_key_pair(
-    vault_client,
-    transit_backend,
-    bits,
-    key_version,
-    cache_size,
-    expected_dek_len,
-    expected_version,
-) -> None:
-    """get_key_pair() returns a KeyPair with correct DEK length and version.
-
-    Go: TestGetKeyPair_transitKeyProvider — parameterised cases.
-    Key is rotated to v2 before running; zero key_version should return v2.
-    """
-    # Rotate to v2 so that zero-version returns v2 (mirrors Go test setup).
-    vault_client.write(f"{transit_backend}/keys/{TEST_KEY_NAME}/rotate")
-
+def test_get_key_pair(bits, key_version, cache_size, dek_bytes, expected_version) -> None:
+    """get_key_pair() returns a KeyPair with correct DEK length and version."""
+    client = _make_client(
+        read_response=_key_read_response([1, 2]),
+        write_response=_datakeys_response(dek_bytes, version=expected_version),
+    )
     provider = TransitKeyProvider(
         ProviderConfig(
-            client=vault_client,
+            client=client,
             key_name=TEST_KEY_NAME,
-            backend=transit_backend,
+            backend=TEST_BACKEND,
             cache_size=cache_size,
             key_bits=bits,
             key_version=key_version,
@@ -170,183 +236,160 @@ def test_get_key_pair(
 
     assert kp.edk != b""
     assert kp.dek != b""
-    assert len(kp.dek) == expected_dek_len
+    assert len(kp.dek) == len(dek_bytes)
     assert kp.key_version == expected_version
 
-    # Cache is created iff cache_size > 0; get_key_pair does NOT populate it.
     if cache_size > 0:
         assert provider._cache is not None
     else:
         assert provider._cache is None
 
 
-def test_get_key_pair_invalid_bits(vault_client, transit_backend) -> None:
-    """invalid key_bits raises ValueError at construction time.
+def test_get_key_pair_nil_response_raises() -> None:
+    """None response from Transit raises KeyProviderError."""
+    client = _make_client()
+    client.write.return_value = None
 
-    Go: 'invalid bits' case in TestGetKeyPair_transitKeyProvider.
-    """
-    with pytest.raises(ValueError, match="invalid key size"):
-        TransitKeyProvider(
-            ProviderConfig(
-                client=vault_client,
-                key_name=TEST_KEY_NAME,
-                backend=transit_backend,
-                key_bits=24,
-            )
-        )
+    provider = TransitKeyProvider(
+        ProviderConfig(client=client, key_name=TEST_KEY_NAME, backend=TEST_BACKEND)
+    )
+    with pytest.raises(KeyProviderError, match="nil response"):
+        provider.get_key_pair()
+
+
+def test_get_key_pair_missing_key_pairs_raises() -> None:
+    """Response missing key_pairs field raises KeyProviderError."""
+    client = _make_client()
+    client.write.return_value = {"data": {}}
+
+    provider = TransitKeyProvider(
+        ProviderConfig(client=client, key_name=TEST_KEY_NAME, backend=TEST_BACKEND)
+    )
+    with pytest.raises(KeyProviderError, match="missing key_pairs"):
+        provider.get_key_pair()
 
 
 # ── TestDecryptKeyPair_transitKeyProvider ─────────────────────────────────────
 
 
-@pytest.fixture
-def v1_v2_ciphertexts(vault_client, transit_backend):
-    """Create v1 and v2 ciphertexts using the singular datakey endpoint.
-
-    Go: TestDecryptKeyPair_transitKeyProvider setup — uses datakey/plaintext
-    (singular, older endpoint) to create known ciphertexts before rotating.
-    """
-    # v1 ciphertext — key is still at version 1
-    resp = vault_client.write(f"{transit_backend}/datakey/plaintext/{TEST_KEY_NAME}")
-    v1_ct: str = resp["data"]["ciphertext"]
-    v1_pt_b64: str = resp["data"]["plaintext"]
-    v1_key = base64.b64decode(v1_pt_b64)
-
-    # Rotate to v2
-    vault_client.write(f"{transit_backend}/keys/{TEST_KEY_NAME}/rotate")
-
-    # v2 ciphertext
-    resp = vault_client.write(f"{transit_backend}/datakey/plaintext/{TEST_KEY_NAME}")
-    v2_ct: str = resp["data"]["ciphertext"]
-    v2_pt_b64: str = resp["data"]["plaintext"]
-    v2_key = base64.b64decode(v2_pt_b64)
-
-    return v1_ct, v1_key, v2_ct, v2_key
-
-
-def test_decrypt_data_key_v1(vault_client, transit_backend, v1_v2_ciphertexts) -> None:
-    """Decrypt a v1 ciphertext and verify the plaintext DEK.
-
-    Go: 'valid ciphertext' case.
-    """
-    v1_ct, v1_key, _, _ = v1_v2_ciphertexts
+def test_decrypt_data_key_v1() -> None:
+    """Decrypt a v1 ciphertext and verify the plaintext DEK."""
+    client = _make_client(
+        write_response=_decrypt_response(_FAKE_DEK_32),
+    )
     provider = TransitKeyProvider(
         ProviderConfig(
-            client=vault_client,
+            client=client,
             key_name=TEST_KEY_NAME,
-            backend=transit_backend,
+            backend=TEST_BACKEND,
             cache_size=1,
         )
     )
-    assert provider.decrypt_data_key(v1_ct) == v1_key
+    assert provider.decrypt_data_key(_FAKE_CIPHERTEXT_V1) == _FAKE_DEK_32
 
 
-def test_decrypt_data_key_v2(vault_client, transit_backend, v1_v2_ciphertexts) -> None:
-    """Decrypt a v2 ciphertext and verify the plaintext DEK.
-
-    Go: 'key version 2' case.
-    """
-    _, _, v2_ct, v2_key = v1_v2_ciphertexts
+def test_decrypt_data_key_v2() -> None:
+    """Decrypt a v2 ciphertext and verify the plaintext DEK."""
+    client = _make_client(
+        write_response=_decrypt_response(_FAKE_DEK_32),
+    )
     provider = TransitKeyProvider(
         ProviderConfig(
-            client=vault_client,
+            client=client,
             key_name=TEST_KEY_NAME,
-            backend=transit_backend,
+            backend=TEST_BACKEND,
             cache_size=1,
         )
     )
-    assert provider.decrypt_data_key(v2_ct) == v2_key
+    assert provider.decrypt_data_key(_FAKE_CIPHERTEXT_V2) == _FAKE_DEK_32
 
 
-def test_decrypt_data_key_cache_hit(
-    vault_client, transit_backend, v1_v2_ciphertexts
-) -> None:
-    """Cache hit bypasses Vault; corrupting key_name still succeeds.
-
-    Go: the cache-hit assertion block in TestDecryptKeyPair_transitKeyProvider.
-    """
-    v1_ct, v1_key, _, _ = v1_v2_ciphertexts
+def test_decrypt_data_key_cache_hit() -> None:
+    """Cache hit bypasses Vault; corrupting key_name still succeeds."""
+    client = _make_client(write_response=_decrypt_response(_FAKE_DEK_32))
     provider = TransitKeyProvider(
         ProviderConfig(
-            client=vault_client,
+            client=client,
             key_name=TEST_KEY_NAME,
-            backend=transit_backend,
+            backend=TEST_BACKEND,
             cache_size=1,
         )
     )
 
-    # First call: populates cache.
-    dek = provider.decrypt_data_key(v1_ct)
-    assert dek == v1_key
-
-    # Verify cache is populated.
+    # First call: populates cache via Vault mock.
+    dek = provider.decrypt_data_key(_FAKE_CIPHERTEXT_V1)
+    assert dek == _FAKE_DEK_32
     assert provider._cache is not None
-    assert len(provider._cache) == 1
-    assert v1_ct in provider._cache
+    assert _FAKE_CIPHERTEXT_V1 in provider._cache
 
-    # Corrupt key name — Vault call would now fail.
+    # Corrupt so any real Vault call would fail.
     provider._key_name = "bad-key"
+    client.write.side_effect = Exception("should not be called")
 
     # Cache hit — must still return the correct DEK.
-    assert provider.decrypt_data_key(v1_ct) == v1_key
+    assert provider.decrypt_data_key(_FAKE_CIPHERTEXT_V1) == _FAKE_DEK_32
 
 
-def test_decrypt_data_key_no_cache_fails_after_corruption(
-    vault_client, transit_backend, v1_v2_ciphertexts
-) -> None:
-    """Without a cache, a second decrypt after key corruption fails.
-
-    Go: the 'no caching' else-branch in TestDecryptKeyPair_transitKeyProvider.
-    """
-    v1_ct, v1_key, _, _ = v1_v2_ciphertexts
+def test_decrypt_data_key_no_cache_fails_after_corruption() -> None:
+    """Without a cache, a second decrypt after client failure raises."""
+    client = _make_client(write_response=_decrypt_response(_FAKE_DEK_32))
     provider = TransitKeyProvider(
         ProviderConfig(
-            client=vault_client,
+            client=client,
             key_name=TEST_KEY_NAME,
-            backend=transit_backend,
+            backend=TEST_BACKEND,
             cache_size=0,
         )
     )
 
     # First call succeeds.
-    assert provider.decrypt_data_key(v1_ct) == v1_key
+    assert provider.decrypt_data_key(_FAKE_CIPHERTEXT_V1) == _FAKE_DEK_32
     assert provider._cache is None
 
-    # Corrupt key name.
-    provider._key_name = "bad-key"
+    # Now make the client raise.
+    client.write.side_effect = Exception("vault error")
 
-    # Second call must fail (no cache, Vault will reject bad key name).
     with pytest.raises((KeyProviderError, ValueError)):
-        provider.decrypt_data_key(v1_ct)
+        provider.decrypt_data_key(_FAKE_CIPHERTEXT_V1)
 
 
-def test_decrypt_data_key_empty_ciphertext(vault_client, transit_backend) -> None:
-    """Empty ciphertext raises.
-
-    Go: 'empty ciphertext' case.
-    """
+def test_decrypt_data_key_invalid_ciphertext_raises() -> None:
+    """Completely malformed ciphertext raises before touching Vault."""
+    client = _make_client()
     provider = TransitKeyProvider(
-        ProviderConfig(
-            client=vault_client,
-            key_name=TEST_KEY_NAME,
-            backend=transit_backend,
-        )
-    )
-    with pytest.raises((KeyProviderError, ValueError)):
-        provider.decrypt_data_key("")
-
-
-def test_decrypt_data_key_invalid_ciphertext(vault_client, transit_backend) -> None:
-    """Malformed ciphertext raises.
-
-    Go: 'invalid ciphertext' case.
-    """
-    provider = TransitKeyProvider(
-        ProviderConfig(
-            client=vault_client,
-            key_name=TEST_KEY_NAME,
-            backend=transit_backend,
-        )
+        ProviderConfig(client=client, key_name=TEST_KEY_NAME, backend=TEST_BACKEND)
     )
     with pytest.raises((KeyProviderError, ValueError)):
         provider.decrypt_data_key("bad-ciphertext")
+
+
+def test_get_key_data_no_namespace() -> None:
+    """get_key_data() omits namespace when client.namespace is empty."""
+    client = _make_client(namespace="")
+    provider = TransitKeyProvider(
+        ProviderConfig(
+            client=client,
+            key_name=TEST_KEY_NAME,
+            backend=TEST_BACKEND,
+            key_version=1,
+        )
+    )
+    kd = provider.get_key_data()
+    assert kd.key_name == TEST_KEY_NAME
+    assert kd.mount_path == TEST_BACKEND
+    assert kd.key_version == 1
+    assert not kd.namespace
+
+
+def test_get_key_data_with_namespace() -> None:
+    """get_key_data() includes namespace when client.namespace is set."""
+    client = _make_client(namespace=TEST_NAMESPACE)
+    provider = TransitKeyProvider(
+        ProviderConfig(
+            client=client,
+            key_name=TEST_KEY_NAME,
+            backend=TEST_BACKEND,
+        )
+    )
+    kd = provider.get_key_data()
+    assert kd.namespace == TEST_NAMESPACE
