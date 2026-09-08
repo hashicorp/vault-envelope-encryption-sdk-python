@@ -196,6 +196,20 @@ def test_new_transit_key_provider_invalid_key_version() -> None:
         )
 
 
+def test_new_transit_key_provider_keys_not_in_response() -> None:
+    """Response with no 'keys' field raises ValueError('keys not found in response')."""
+    client = _make_client(read_response={"data": {}})  # valid resp but missing 'keys'
+    with pytest.raises(ValueError, match="keys not found in response"):
+        TransitKeyProvider(
+            ProviderConfig(
+                client=client,
+                key_name=TEST_KEY_NAME,
+                backend=TEST_BACKEND,
+                key_version=1,  # triggers the keys-present check
+            )
+        )
+
+
 def test_new_transit_key_provider_key_not_found() -> None:
     """None response from read raises ValueError('key not found')."""
     client = _make_client(read_response=None)
@@ -236,7 +250,6 @@ def test_new_transit_key_provider_vault_http_errors(exc_name: str, match: str) -
                 backend=TEST_BACKEND,
             )
         )
-
 
 
 def test_new_transit_key_provider_zero_cache_size() -> None:

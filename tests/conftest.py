@@ -6,13 +6,21 @@
 Unit tests (test_transit_key_provider.py, test_scheduled_key_provider.py) use
 mock clients and run without any Vault server.
 
-The acceptance fixtures below (vault_client, transit_backend) are kept for
-future use with the python-acceptance CI job, which spins up a real Vault
-Enterprise instance.  They are not used by the regular unit-test job.
+The acceptance fixtures below (vault_client, transit_backend) are used by the
+python-acceptance CI job, which spins up a real Vault Enterprise instance.
+They are gated by ``@pytest.mark.acceptance`` so they are skipped during the
+regular unit-test job.
+
+Vault connection parameters are read from environment variables so CI can
+inject them without code changes:
+
+    VAULT_ADDR   — base URL of the Vault server (default: http://localhost:8200)
+    VAULT_TOKEN  — root token for the dev-mode server  (default: root)
 """
 
 from __future__ import annotations
 
+import os
 import uuid
 
 import pytest
@@ -30,19 +38,37 @@ TEST_KEY_NAME = "test-key"
 TEST_KEY_NAME_DERIVED = "test-key-derived"
 
 
+# ── pytest marks ──────────────────────────────────────────────────────────────
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    """Register the ``acceptance`` mark so -m acceptance works without warnings."""
+    config.addinivalue_line(
+        "markers",
+        "acceptance: mark test as requiring a live Vault Enterprise server",
+    )
+
+
 # ── Acceptance fixtures (require a running Vault Enterprise instance) ─────────
 
 
 @pytest.fixture
 def vault_client():  # type: ignore[return]  # noqa: ANN201
-    """Return an authenticated hvac.Client pointed at the local dev Vault.
+    """Return an authenticated hvac.Client pointed at the configured Vault.
+
+    Connection parameters come from environment variables so CI can inject them:
+        VAULT_ADDR   — defaults to http://localhost:8200
+        VAULT_TOKEN  — defaults to root
 
     Skips the test if Vault is unreachable or hvac is not installed.
     """
     if hvac is None:
         pytest.skip("hvac is not installed; run: pip install pytfe[vault]")
 
-    client = hvac.Client(url="http://localhost:8200", token="root")
+    url = os.environ.get("VAULT_ADDR", "http://localhost:8200")
+    token = os.environ.get("VAULT_TOKEN", "root")
+
+    client = hvac.Client(url=url, token=token)
 
     try:
         health = client.sys.read_health_status(method="GET")
@@ -52,7 +78,7 @@ def vault_client():  # type: ignore[return]  # noqa: ANN201
                 "is Vault running in dev mode?"
             )
     except Exception as exc:
-        pytest.skip(f"Vault not available at http://localhost:8200: {exc}")
+        pytest.skip(f"Vault not available at {url}: {exc}")
 
     return client
 

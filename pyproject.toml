@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "pytfe"
 version = "1.3.1"
-description = "Official Python SDK for Envelop Encryption"
+description = "Official Python SDK for Envelope Encryption"
 readme = "README.md"
 license = { text = "MPL-2.0" }
 authors = [{ name = "IBM" }]

@@ -29,45 +29,11 @@ from vault_envelope.key_provider import (
     KeyProvider,
     ProviderConfig,
     _check_common_config,
+    _decrypt_key,
     _parse_edk_ciphertext,
 )
 
 logger = logging.getLogger(__name__)
-
-
-def _decrypt_key(
-    backend: str,
-    key_name: str,
-    edk_str: str,
-    context: str,
-    client: Any,
-) -> bytes:
-    """Decrypt *edk_str* using Vault Transit and return the plaintext DEK.
-
-    Go equivalent: decryptKey() in key_provider.go
-    """
-    data: dict[str, Any] = {"ciphertext": edk_str}
-    if context:
-        data["context"] = context
-
-    try:
-        resp = client.write(f"{backend}/decrypt/{key_name}", **data)
-    except Exception as exc:
-        raise KeyProviderError(f"error decrypting key: {exc}") from exc
-
-    if resp is None:
-        raise KeyProviderError("got nil response from transit")
-
-    plaintext = resp.get("data", {}).get("plaintext")
-    if plaintext is None:
-        raise KeyProviderError("missing plaintext in response")
-
-    try:
-        dek = base64.b64decode(plaintext)
-    except Exception as exc:
-        raise KeyProviderError(f"error decoding dek: {exc}") from exc
-
-    return dek
 
 
 class TransitKeyProvider(KeyProvider):
@@ -122,10 +88,29 @@ class TransitKeyProvider(KeyProvider):
         if self._context:
             data["context"] = self._context
 
+        import hvac.exceptions
+
         try:
             resp = self._client.write(
                 f"{self._backend}/datakeys/plaintext/{self._key_name}", **data
             )
+        except hvac.exceptions.Unauthorized:
+            raise KeyProviderError(
+                "unauthorized: check Vault token or auth method"
+            ) from None
+        except hvac.exceptions.Forbidden:
+            raise KeyProviderError(
+                f"forbidden: token lacks access to "
+                f"{self._backend}/datakeys/plaintext/{self._key_name}"
+            ) from None
+        except hvac.exceptions.RateLimitExceeded as exc:
+            raise KeyProviderError(f"Vault rate limit exceeded: {exc}") from exc
+        except hvac.exceptions.VaultDown as exc:
+            raise KeyProviderError(f"Vault is unavailable: {exc}") from exc
+        except hvac.exceptions.InternalServerError as exc:
+            raise KeyProviderError(f"Vault internal server error: {exc}") from exc
+        except hvac.exceptions.VaultError as exc:
+            raise KeyProviderError(f"Vault error: {exc}") from exc
         except Exception as exc:
             raise KeyProviderError(f"error generating data key: {exc}") from exc
 
@@ -152,7 +137,7 @@ class TransitKeyProvider(KeyProvider):
             raise KeyProviderError("missing plaintext in response")
 
         try:
-            dek_bytes = base64.b64decode(plaintext)
+            dek_bytes = base64.b64decode(plaintext, validate=True)
         except Exception as exc:
             raise KeyProviderError(f"error decoding plaintext: {exc}") from exc
 
@@ -193,7 +178,12 @@ class TransitKeyProvider(KeyProvider):
     def get_key_data(self) -> KeyData:
         """Return key metadata for embedding in the encryption header.
 
-        Namespace is included only when the Vault client has one configured.
+        Namespace is set only when the Vault client has one configured (non-empty).
+        This mirrors Go's transitKeyProvider.GetKeyData() which only sets
+        ``kd.Namespace = &namespace`` when namespace != "".
+
+        In proto3 an unset string field is wire-identical to an empty string, so
+        omitting it here is equivalent to Go's behaviour for empty-namespace callers.
 
         Go: transitKeyProvider.GetKeyData()
         """

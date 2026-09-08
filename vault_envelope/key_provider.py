@@ -133,6 +133,11 @@ def _parse_edk_ciphertext(edk: str) -> tuple[int, bytes]:
     Expected format: ``vault:v{n}:{base64}``
 
     Raises KeyProviderError for malformed input.
+
+    Note: the Go SDK raises ``"invalid edk"`` for a bad format.  Python raises
+    ``"invalid edk format: ..."`` (includes the offending value) to aid debugging.
+    This is an intentional Python-only improvement — callers should test for
+    KeyProviderError rather than matching the message string exactly.
     """
     parts = edk.split(":")
     if len(parts) != 3 or parts[0] != "vault":
@@ -148,7 +153,7 @@ def _parse_edk_ciphertext(edk: str) -> tuple[int, bytes]:
         raise KeyProviderError(f"failed to parse version from EDK: {exc}") from exc
 
     try:
-        ciphertext = base64.b64decode(parts[2])
+        ciphertext = base64.b64decode(parts[2], validate=True)
     except Exception as exc:
         raise KeyProviderError(f"error decoding ciphertext: {exc}") from exc
 
@@ -161,6 +166,67 @@ def _to_transit_ciphertext(version: int, ciphertext: bytes) -> str:
     Go: fmt.Sprintf("vault:v%d:%s", version, base64.StdEncoding.EncodeToString(ciphertext))
     """
     return f"vault:v{version}:{base64.b64encode(ciphertext).decode()}"
+
+
+# ── Shared Vault helpers ───────────────────────────────────────────────────────
+# Go equivalent: decryptKey in key_provider.go
+
+
+def _decrypt_key(
+    backend: str,
+    key_name: str,
+    edk_str: str,
+    context: str,
+    client: Any,
+) -> bytes:
+    """Decrypt *edk_str* using Vault Transit and return the plaintext DEK.
+
+    Raises KeyProviderError on any Vault or network error.
+
+    Go equivalent: decryptKey() in key_provider.go
+    """
+    import hvac.exceptions
+
+    data: dict[str, Any] = {"ciphertext": edk_str}
+    if context:
+        data["context"] = context
+
+    try:
+        resp = client.write(f"{backend}/decrypt/{key_name}", **data)
+    except hvac.exceptions.InvalidPath:
+        raise KeyProviderError(f"key not found: {key_name}") from None
+    except hvac.exceptions.Unauthorized:
+        raise KeyProviderError(
+            "unauthorized: check Vault token or auth method"
+        ) from None
+    except hvac.exceptions.Forbidden:
+        raise KeyProviderError(
+            f"forbidden: token lacks decrypt access to {backend}/decrypt/{key_name}"
+        ) from None
+    except hvac.exceptions.RateLimitExceeded as exc:
+        raise KeyProviderError(f"Vault rate limit exceeded: {exc}") from exc
+    except hvac.exceptions.VaultDown as exc:
+        raise KeyProviderError(f"Vault is unavailable: {exc}") from exc
+    except hvac.exceptions.InternalServerError as exc:
+        raise KeyProviderError(f"Vault internal server error: {exc}") from exc
+    except hvac.exceptions.VaultError as exc:
+        raise KeyProviderError(f"Vault error: {exc}") from exc
+    except Exception as exc:
+        raise KeyProviderError(f"error decrypting key: {exc}") from exc
+
+    if resp is None:
+        raise KeyProviderError("got nil response from transit")
+
+    plaintext = resp.get("data", {}).get("plaintext")
+    if plaintext is None:
+        raise KeyProviderError("missing plaintext in response")
+
+    try:
+        dek = base64.b64decode(plaintext, validate=True)
+    except Exception as exc:
+        raise KeyProviderError(f"error decoding dek: {exc}") from exc
+
+    return dek
 
 
 # ── Shared config validation ───────────────────────────────────────────────────
@@ -198,7 +264,7 @@ def _check_common_config(config: ProviderConfig) -> None:
     try:
         resp = config.client.read(f"{config.backend}/keys/{config.key_name}")
     except hvac.exceptions.InvalidPath:
-        raise ValueError(f"key not found: {config.key_name}") from None
+        raise ValueError("key not found") from None
     except hvac.exceptions.Unauthorized:
         raise ValueError("unauthorized: check Vault token or auth method") from None
     except hvac.exceptions.Forbidden:
@@ -217,7 +283,7 @@ def _check_common_config(config: ProviderConfig) -> None:
         raise ValueError(f"error reading key: {exc}") from exc
 
     if resp is None:
-        raise ValueError(f"key not found: {config.key_name}")
+        raise ValueError("key not found")
 
     if config.key_version > 0:
         data = resp.get("data") or {}

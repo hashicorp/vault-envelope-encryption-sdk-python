@@ -27,13 +27,13 @@ from typing import Any, cast
 import cachetools
 
 from vault_envelope._proto.envelope_encryption_pb2 import KeyData
-from vault_envelope._transit_key_provider import _decrypt_key
 from vault_envelope.exceptions import KeyProviderError
 from vault_envelope.key_provider import (
     KeyPair,
     KeyProvider,
     ProviderConfig,
     _check_common_config,
+    _decrypt_key,
     _parse_edk_ciphertext,
 )
 
@@ -128,10 +128,29 @@ class ScheduledKeyProvider(KeyProvider):
         if config.key_bits:
             data["key_bits"] = config.key_bits
 
+        import hvac.exceptions
+
         try:
             resp = self._client.write(
                 f"{self._backend}/derivedkeys/plaintext/{self._key_name}", **data
             )
+        except hvac.exceptions.Unauthorized:
+            raise KeyProviderError(
+                "unauthorized: check Vault token or auth method"
+            ) from None
+        except hvac.exceptions.Forbidden:
+            raise KeyProviderError(
+                f"forbidden: token lacks access to "
+                f"{self._backend}/derivedkeys/plaintext/{self._key_name}"
+            ) from None
+        except hvac.exceptions.RateLimitExceeded as exc:
+            raise KeyProviderError(f"Vault rate limit exceeded: {exc}") from exc
+        except hvac.exceptions.VaultDown as exc:
+            raise KeyProviderError(f"Vault is unavailable: {exc}") from exc
+        except hvac.exceptions.InternalServerError as exc:
+            raise KeyProviderError(f"Vault internal server error: {exc}") from exc
+        except hvac.exceptions.VaultError as exc:
+            raise KeyProviderError(f"Vault error: {exc}") from exc
         except Exception as exc:
             raise KeyProviderError(f"error fetching deriving keys: {exc}") from exc
 
@@ -165,7 +184,7 @@ class ScheduledKeyProvider(KeyProvider):
             version, edk_bytes = _parse_edk_ciphertext(edk_str)
 
             try:
-                dek_bytes = base64.b64decode(plaintext_b64)
+                dek_bytes = base64.b64decode(plaintext_b64, validate=True)
             except Exception as exc:
                 raise KeyProviderError(f"error base64 decoding dek: {exc}") from exc
 

@@ -90,10 +90,34 @@ def _patch_hvac_exceptions():
         hvac_mod = types.ModuleType("hvac")
         exc_mod = types.ModuleType("hvac.exceptions")
 
-        class InvalidPath(Exception):
+        class VaultError(Exception):
             pass
 
+        class InvalidPath(VaultError):
+            pass
+
+        class Unauthorized(VaultError):
+            pass
+
+        class Forbidden(VaultError):
+            pass
+
+        class RateLimitExceeded(VaultError):
+            pass
+
+        class VaultDown(VaultError):
+            pass
+
+        class InternalServerError(VaultError):
+            pass
+
+        exc_mod.VaultError = VaultError  # type: ignore[attr-defined]
         exc_mod.InvalidPath = InvalidPath  # type: ignore[attr-defined]
+        exc_mod.Unauthorized = Unauthorized  # type: ignore[attr-defined]
+        exc_mod.Forbidden = Forbidden  # type: ignore[attr-defined]
+        exc_mod.RateLimitExceeded = RateLimitExceeded  # type: ignore[attr-defined]
+        exc_mod.VaultDown = VaultDown  # type: ignore[attr-defined]
+        exc_mod.InternalServerError = InternalServerError  # type: ignore[attr-defined]
         hvac_mod.exceptions = exc_mod  # type: ignore[attr-defined]
         sys.modules["hvac"] = hvac_mod
         sys.modules["hvac.exceptions"] = exc_mod
