@@ -94,10 +94,34 @@ def _patch_hvac_exceptions():
         hvac_mod = types.ModuleType("hvac")
         exc_mod = types.ModuleType("hvac.exceptions")
 
-        class InvalidPath(Exception):
+        class VaultError(Exception):
             pass
 
+        class InvalidPath(VaultError):
+            pass
+
+        class Unauthorized(VaultError):
+            pass
+
+        class Forbidden(VaultError):
+            pass
+
+        class RateLimitExceeded(VaultError):
+            pass
+
+        class VaultDown(VaultError):
+            pass
+
+        class InternalServerError(VaultError):
+            pass
+
+        exc_mod.VaultError = VaultError  # type: ignore[attr-defined]
         exc_mod.InvalidPath = InvalidPath  # type: ignore[attr-defined]
+        exc_mod.Unauthorized = Unauthorized  # type: ignore[attr-defined]
+        exc_mod.Forbidden = Forbidden  # type: ignore[attr-defined]
+        exc_mod.RateLimitExceeded = RateLimitExceeded  # type: ignore[attr-defined]
+        exc_mod.VaultDown = VaultDown  # type: ignore[attr-defined]
+        exc_mod.InternalServerError = InternalServerError  # type: ignore[attr-defined]
         hvac_mod.exceptions = exc_mod  # type: ignore[attr-defined]
         sys.modules["hvac"] = hvac_mod
         sys.modules["hvac.exceptions"] = exc_mod
@@ -185,6 +209,34 @@ def test_new_transit_key_provider_key_not_found() -> None:
                 backend=TEST_BACKEND,
             )
         )
+
+
+@pytest.mark.parametrize(
+    "exc_name, match",
+    [
+        ("Unauthorized", "unauthorized"),
+        ("Forbidden", "forbidden"),
+        ("RateLimitExceeded", "rate limit"),
+        ("VaultDown", "unavailable"),
+        ("InternalServerError", "internal server error"),
+    ],
+)
+def test_new_transit_key_provider_vault_http_errors(exc_name: str, match: str) -> None:
+    """Specific Vault HTTP errors raise descriptive ValueError messages."""
+    import hvac.exceptions
+
+    client = _make_client()
+    client.read.side_effect = getattr(hvac.exceptions, exc_name)("simulated")
+
+    with pytest.raises(ValueError, match=match):
+        TransitKeyProvider(
+            ProviderConfig(
+                client=client,
+                key_name=TEST_KEY_NAME,
+                backend=TEST_BACKEND,
+            )
+        )
+
 
 
 def test_new_transit_key_provider_zero_cache_size() -> None:

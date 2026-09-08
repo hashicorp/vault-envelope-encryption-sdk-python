@@ -198,12 +198,26 @@ def _check_common_config(config: ProviderConfig) -> None:
     try:
         resp = config.client.read(f"{config.backend}/keys/{config.key_name}")
     except hvac.exceptions.InvalidPath:
-        raise ValueError("key not found") from None
+        raise ValueError(f"key not found: {config.key_name}") from None
+    except hvac.exceptions.Unauthorized:
+        raise ValueError("unauthorized: check Vault token or auth method") from None
+    except hvac.exceptions.Forbidden:
+        raise ValueError(
+            f"forbidden: token lacks read access to {config.backend}/keys/{config.key_name}"
+        ) from None
+    except hvac.exceptions.RateLimitExceeded as exc:
+        raise ValueError(f"Vault rate limit exceeded: {exc}") from exc
+    except hvac.exceptions.VaultDown as exc:
+        raise ValueError(f"Vault is unavailable: {exc}") from exc
+    except hvac.exceptions.InternalServerError as exc:
+        raise ValueError(f"Vault internal server error: {exc}") from exc
+    except hvac.exceptions.VaultError as exc:
+        raise ValueError(f"Vault error: {exc}") from exc
     except Exception as exc:
         raise ValueError(f"error reading key: {exc}") from exc
 
     if resp is None:
-        raise ValueError("key not found")
+        raise ValueError(f"key not found: {config.key_name}")
 
     if config.key_version > 0:
         data = resp.get("data") or {}
