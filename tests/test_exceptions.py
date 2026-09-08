@@ -1,4 +1,4 @@
-# Copyright IBM Corp. 2025, 2026
+# Copyright IBM Corp. 2026
 # SPDX-License-Identifier: MPL-2.0
 
 """Tests for vault_envelope.exceptions — inheritance chain and raise behaviour."""

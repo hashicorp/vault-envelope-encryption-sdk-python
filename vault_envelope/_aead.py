@@ -1,4 +1,4 @@
-# Copyright IBM Corp. 2025, 2026
+# Copyright IBM Corp. 2026
 # SPDX-License-Identifier: MPL-2.0
 
 """Internal AEAD setup helper — bridges Header metadata to _crypto.make_streaming_aead.
