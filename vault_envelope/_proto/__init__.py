@@ -1,2 +1,2 @@
-# Copyright IBM Corp. 2025, 2026
+# Copyright IBM Corp. 2026
 # SPDX-License-Identifier: MPL-2.0

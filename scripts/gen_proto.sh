@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Copyright IBM Corp. 2026
+
 # Regenerate Python protobuf stubs from proto/envelope_encryption.proto.
 # Requires grpcio-tools (installed via: pip install -e ".[dev]").
 #
