@@ -206,8 +206,10 @@ def _check_common_config(config: ProviderConfig) -> None:
         raise ValueError("key not found")
 
     if config.key_version > 0:
-        keys = resp.get("data", {}).get("keys", {})
-        if str(config.key_version) not in keys:
+        data = resp.get("data") or {}
+        if "keys" not in data:
+            raise ValueError("keys not found in response")
+        if str(config.key_version) not in data["keys"]:
             raise ValueError(
                 f"invalid key version {config.key_version} for key {config.key_name}"
             )
