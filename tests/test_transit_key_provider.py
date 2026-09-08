@@ -482,3 +482,136 @@ def test_get_key_data_with_namespace() -> None:
     )
     kd = provider.get_key_data()
     assert kd.namespace == TEST_NAMESPACE
+
+
+# ── get_key_pair — HTTP error branches ────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    "exc_name,match",
+    [
+        ("Unauthorized", "unauthorized"),
+        ("Forbidden", "forbidden"),
+        ("RateLimitExceeded", "rate limit"),
+        ("VaultDown", "unavailable"),
+        ("InternalServerError", "internal server error"),
+    ],
+)
+def test_get_key_pair_vault_http_errors(exc_name: str, match: str) -> None:
+    """Vault HTTP errors on the datakeys write are surfaced as KeyProviderError."""
+    import hvac.exceptions
+
+    client = _make_client()
+    provider = TransitKeyProvider(
+        ProviderConfig(client=client, key_name=TEST_KEY_NAME, backend=TEST_BACKEND)
+    )
+    client.write.side_effect = getattr(hvac.exceptions, exc_name)("simulated")
+    with pytest.raises(KeyProviderError, match=match):
+        provider.get_key_pair()
+
+
+def test_get_key_pair_vault_error_catch_all() -> None:
+    """An unrecognised VaultError subclass surfaces as KeyProviderError('Vault error')."""
+    import hvac.exceptions
+
+    class OddVaultError(hvac.exceptions.VaultError):
+        pass
+
+    client = _make_client()
+    provider = TransitKeyProvider(
+        ProviderConfig(client=client, key_name=TEST_KEY_NAME, backend=TEST_BACKEND)
+    )
+    client.write.side_effect = OddVaultError("odd")
+    with pytest.raises(KeyProviderError, match="Vault error"):
+        provider.get_key_pair()
+
+
+def test_get_key_pair_generic_exception_raises() -> None:
+    """A non-hvac write exception surfaces as KeyProviderError('error generating')."""
+    client = _make_client()
+    provider = TransitKeyProvider(
+        ProviderConfig(client=client, key_name=TEST_KEY_NAME, backend=TEST_BACKEND)
+    )
+    client.write.side_effect = RuntimeError("socket closed")
+    with pytest.raises(KeyProviderError, match="error generating data key"):
+        provider.get_key_pair()
+
+
+def test_get_key_pair_key_pairs_empty_list_raises() -> None:
+    """key_pairs present but empty list raises KeyProviderError."""
+    client = _make_client()
+    client.write.return_value = {"data": {"key_pairs": []}}
+    provider = TransitKeyProvider(
+        ProviderConfig(client=client, key_name=TEST_KEY_NAME, backend=TEST_BACKEND)
+    )
+    with pytest.raises(KeyProviderError, match="key_pairs is empty"):
+        provider.get_key_pair()
+
+
+def test_get_key_pair_non_dict_kp_data_raises() -> None:
+    """key_pairs entry that is not a dict raises KeyProviderError."""
+    client = _make_client()
+    client.write.return_value = {"data": {"key_pairs": ["not-a-dict"]}}
+    provider = TransitKeyProvider(
+        ProviderConfig(client=client, key_name=TEST_KEY_NAME, backend=TEST_BACKEND)
+    )
+    with pytest.raises(KeyProviderError, match="unexpected type"):
+        provider.get_key_pair()
+
+
+def test_get_key_pair_missing_ciphertext_raises() -> None:
+    """key_pairs entry with no 'ciphertext' key raises KeyProviderError."""
+    client = _make_client()
+    client.write.return_value = {
+        "data": {"key_pairs": [{"plaintext": base64.b64encode(b"x" * 32).decode()}]}
+    }
+    provider = TransitKeyProvider(
+        ProviderConfig(client=client, key_name=TEST_KEY_NAME, backend=TEST_BACKEND)
+    )
+    with pytest.raises(KeyProviderError, match="missing ciphertext"):
+        provider.get_key_pair()
+
+
+def test_get_key_pair_missing_plaintext_raises() -> None:
+    """key_pairs entry with no 'plaintext' key raises KeyProviderError."""
+    client = _make_client()
+    client.write.return_value = {
+        "data": {"key_pairs": [{"ciphertext": _FAKE_CIPHERTEXT_V1}]}
+    }
+    provider = TransitKeyProvider(
+        ProviderConfig(client=client, key_name=TEST_KEY_NAME, backend=TEST_BACKEND)
+    )
+    with pytest.raises(KeyProviderError, match="missing plaintext"):
+        provider.get_key_pair()
+
+
+def test_get_key_pair_bad_b64_plaintext_raises() -> None:
+    """Bad base64 in plaintext field raises KeyProviderError."""
+    client = _make_client()
+    client.write.return_value = {
+        "data": {"key_pairs": [{"ciphertext": _FAKE_CIPHERTEXT_V1, "plaintext": "!!!"}]}
+    }
+    provider = TransitKeyProvider(
+        ProviderConfig(client=client, key_name=TEST_KEY_NAME, backend=TEST_BACKEND)
+    )
+    with pytest.raises(KeyProviderError, match="error decoding plaintext"):
+        provider.get_key_pair()
+
+
+def test_get_key_pair_with_context_sends_context() -> None:
+    """Context bytes are base64-encoded and passed in the write payload."""
+    import base64 as _b64
+
+    ctx = b"my-context"
+    client = _make_client()
+    provider = TransitKeyProvider(
+        ProviderConfig(
+            client=client,
+            key_name=TEST_KEY_NAME,
+            backend=TEST_BACKEND,
+            context=ctx,
+        )
+    )
+    provider.get_key_pair()
+    call_kwargs = client.write.call_args[1]
+    assert call_kwargs.get("context") == _b64.b64encode(ctx).decode()

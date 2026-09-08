@@ -241,3 +241,132 @@ def test_tampered_ciphertext_causes_decryption_failure() -> None:
     reader, _ = new_decrypting_reader(kp, src)
     with pytest.raises(TinkError):
         reader.read()
+
+
+# ── new_encrypting_writer — remaining error branches ──────────────────────────
+
+
+def test_encrypting_writer_with_length_hint() -> None:
+    """length= is stored in the header and survives a round-trip."""
+    dek = os.urandom(32)
+    kp = FakeKeyProvider(dek=dek)
+    plaintext = b"hello length hint"
+    sink = _Sink()
+    with new_encrypting_writer(kp, sink, length=len(plaintext)) as w:  # type: ignore[arg-type]
+        w.write(plaintext)
+    src = io.BytesIO(sink.getvalue())
+    _, hdr = new_decrypting_reader(kp, src)
+    assert hdr.v1.HasField("length")
+    assert hdr.v1.length == len(plaintext)
+
+
+def test_encrypting_writer_get_key_pair_exception_raises() -> None:
+    """Exception from get_key_pair() is wrapped in EncryptionError."""
+    from vault_envelope._proto.envelope_encryption_pb2 import KeyData
+
+    class BrokenProvider(KeyProvider):
+        def get_key_pair(self) -> KeyPair:
+            raise RuntimeError("vault unreachable")
+
+        def decrypt_data_key(self, edk: str) -> bytes:
+            return b""
+
+        def get_key_data(self) -> KeyData:
+            return KeyData()
+
+    with pytest.raises(EncryptionError, match="error getting key pair"):
+        new_encrypting_writer(BrokenProvider(), io.BytesIO())
+
+
+def test_encrypting_writer_write_preamble_exception_raises() -> None:
+    """IOError from dest.write() during preamble is wrapped in EncryptionError."""
+
+    class BrokenDest(io.RawIOBase):
+        def write(self, b: bytes | bytearray) -> int:  # type: ignore[override]
+            raise OSError("disk full")
+
+        def writable(self) -> bool:
+            return True
+
+    with pytest.raises(EncryptionError, match="error committing header"):
+        new_encrypting_writer(FakeKeyProvider(), BrokenDest())
+
+
+# ── new_decrypting_reader — remaining error branches ──────────────────────────
+
+
+def test_decrypting_reader_truncated_header_raises() -> None:
+    """Stream with valid magic + length prefix but insufficient header bytes raises."""
+    import struct as _struct
+
+    length_prefix = _struct.pack("<I", 9999)
+    short_stream = io.BytesIO(MAGIC + length_prefix + b"\x01\x02")
+    kp = FakeKeyProvider()
+    with pytest.raises(Exception, match="expected 9999"):
+        new_decrypting_reader(kp, short_stream)
+
+
+def test_decrypting_reader_decrypt_data_key_exception_raises() -> None:
+    """Exception from decrypt_data_key is wrapped in DecryptionError."""
+    from vault_envelope.exceptions import DecryptionError
+
+    class FailingDecrypt(KeyProvider):
+        def get_key_pair(self) -> KeyPair:
+            return FakeKeyProvider().get_key_pair()
+
+        def decrypt_data_key(self, edk: str) -> bytes:
+            raise RuntimeError("key gone")
+
+        def get_key_data(self):  # type: ignore[override]
+            return FakeKeyProvider().get_key_data()
+
+    dek = os.urandom(32)
+    ct = _encrypt(b"data", FakeKeyProvider(dek=dek))
+    with pytest.raises(DecryptionError, match="error decrypting key"):
+        new_decrypting_reader(FailingDecrypt(), io.BytesIO(ct))
+
+
+def test_encrypting_writer_bad_dek_raises() -> None:
+    """A DEK that setup_aead rejects raises EncryptionError('error creating aead')."""
+
+    class BadDEKProvider(KeyProvider):
+        def get_key_pair(self) -> KeyPair:
+            # 7-byte DEK — invalid length for AES
+            return KeyPair(key_version=1, edk=b"\x00", dek=b"\x00" * 7)
+
+        def decrypt_data_key(self, edk: str) -> bytes:
+            return b"\x00" * 7
+
+        def get_key_data(self):  # type: ignore[override]
+            return FakeKeyProvider().get_key_data()
+
+    with pytest.raises(EncryptionError, match="error creating aead"):
+        new_encrypting_writer(BadDEKProvider(), io.BytesIO())
+
+
+def test_decrypting_reader_bad_dek_raises() -> None:
+    """A DEK that setup_aead rejects during decryption raises DecryptionError."""
+    from vault_envelope.exceptions import DecryptionError
+
+    dek = os.urandom(32)
+    ct = _encrypt(b"data", FakeKeyProvider(dek=dek))
+
+    class BadDEKOnDecrypt(KeyProvider):
+        def get_key_pair(self) -> KeyPair:
+            return FakeKeyProvider(dek=dek).get_key_pair()
+
+        def decrypt_data_key(self, edk: str) -> bytes:
+            return b"\x00" * 7  # invalid DEK length
+
+        def get_key_data(self):  # type: ignore[override]
+            return FakeKeyProvider().get_key_data()
+
+    with pytest.raises(DecryptionError, match="error creating aead"):
+        new_decrypting_reader(BadDEKOnDecrypt(), io.BytesIO(ct))
+
+
+def test_decrypting_reader_stream_too_short_raises() -> None:
+    """Stream shorter than MAGIC+4 raises InvalidMagicError('stream too short')."""
+    kp = FakeKeyProvider()
+    with pytest.raises(InvalidMagicError, match="stream too short"):
+        new_decrypting_reader(kp, io.BytesIO(b"\x00\x01"))

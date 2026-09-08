@@ -139,6 +139,8 @@ def _make_provider(
     interval: datetime.timedelta = datetime.timedelta(hours=24),
     cache_size: int = 0,
     key_version: int = 0,
+    context: bytes = b"",
+    key_bits: int = 0,
 ) -> ScheduledKeyProvider:
     return ScheduledKeyProvider(
         ProviderConfig(
@@ -150,6 +152,8 @@ def _make_provider(
             days_future=days_future,
             daily_key_interval=interval,
             key_version=key_version,
+            context=context,
+            key_bits=key_bits,
         )
     )
 
@@ -442,3 +446,149 @@ def test_get_key_data_empty_namespace() -> None:
     assert kd.key_name == TEST_KEY_NAME
     # namespace is always set on ScheduledKeyProvider (Go parity), empty string here.
     assert kd.namespace == ""
+
+
+# ── _fetch_keys_for_date — HTTP error branches ────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    "exc_name,match",
+    [
+        ("Unauthorized", "unauthorized"),
+        ("Forbidden", "forbidden"),
+        ("RateLimitExceeded", "rate limit"),
+        ("VaultDown", "unavailable"),
+        ("InternalServerError", "internal server error"),
+    ],
+)
+def test_fetch_keys_vault_http_errors(exc_name: str, match: str) -> None:
+    """Vault HTTP errors on the derivedkeys write surface as KeyProviderError."""
+    import hvac.exceptions
+
+    client = _make_client()
+    client.write.side_effect = getattr(hvac.exceptions, exc_name)("simulated")
+    with pytest.raises(KeyProviderError, match=match):
+        _make_provider(client)
+
+
+def test_fetch_keys_vault_error_catch_all() -> None:
+    """An unrecognised VaultError subclass surfaces as KeyProviderError('Vault error')."""
+    import hvac.exceptions
+
+    class OddVaultError(hvac.exceptions.VaultError):
+        pass
+
+    client = _make_client()
+    client.write.side_effect = OddVaultError("odd")
+    with pytest.raises(KeyProviderError, match="Vault error"):
+        _make_provider(client)
+
+
+def test_fetch_keys_generic_exception_raises() -> None:
+    """A non-hvac write exception surfaces as KeyProviderError('error fetching')."""
+    client = _make_client()
+    client.write.side_effect = RuntimeError("network")
+    with pytest.raises(KeyProviderError, match="error fetching deriving keys"):
+        _make_provider(client)
+
+
+def test_fetch_keys_nil_response_raises() -> None:
+    """None response from derivedkeys write raises KeyProviderError."""
+    client = _make_client()
+    client.write.return_value = None
+    with pytest.raises(KeyProviderError, match="nil response"):
+        _make_provider(client)
+
+
+def test_fetch_keys_non_integer_key_skipped() -> None:
+    """Non-integer keys in the response data are silently skipped."""
+    client = _make_client(keys_per_day=1)
+    # Inject a metadata key alongside the valid slot key.
+    client.write.return_value = {
+        "data": {
+            "metadata": "ignored",
+            **_derivedkeys_response(1)["data"],
+        }
+    }
+    provider = _make_provider(client)
+    assert provider._key_count() == 1  # metadata entry was skipped
+
+
+def test_fetch_keys_non_dict_value_raises() -> None:
+    """A value in the response that is not a dict raises KeyProviderError."""
+    client = _make_client()
+    client.write.return_value = {"data": {"0": "not-a-dict"}}
+    with pytest.raises(KeyProviderError, match="unexpected type"):
+        _make_provider(client)
+
+
+def test_fetch_keys_missing_edk_raises() -> None:
+    """A slot entry without 'ciphertext' raises KeyProviderError."""
+    import base64
+
+    client = _make_client()
+    client.write.return_value = {
+        "data": {"0": {"plaintext": base64.b64encode(b"x" * 32).decode()}}
+    }
+    with pytest.raises(KeyProviderError, match="did not include EDK"):
+        _make_provider(client)
+
+
+def test_fetch_keys_missing_dek_raises() -> None:
+    """A slot entry without 'plaintext' raises KeyProviderError."""
+    client = _make_client()
+    client.write.return_value = {
+        "data": {"0": {"ciphertext": _to_transit_ciphertext(1, b"\x01\x02")}}
+    }
+    with pytest.raises(KeyProviderError, match="did not include DEK"):
+        _make_provider(client)
+
+
+def test_fetch_keys_bad_b64_dek_raises() -> None:
+    """Bad base64 in the plaintext field raises KeyProviderError."""
+    client = _make_client()
+    client.write.return_value = {
+        "data": {
+            "0": {
+                "ciphertext": _to_transit_ciphertext(1, b"\x01\x02"),
+                "plaintext": "!!!notbase64!!!",
+            }
+        }
+    }
+    with pytest.raises(KeyProviderError, match="error base64 decoding dek"):
+        _make_provider(client)
+
+
+def test_fetch_keys_with_context_sends_context() -> None:
+    """Context bytes are base64-encoded and forwarded to the write call."""
+    import base64 as _b64
+
+    ctx = b"test-context"
+    client = _make_client()
+    _make_provider(client, context=ctx)
+    call_kwargs = client.write.call_args[1]
+    assert call_kwargs.get("context") == _b64.b64encode(ctx).decode()
+
+
+def test_fetch_keys_with_key_bits_sends_key_bits() -> None:
+    """key_bits is forwarded to the write call when non-zero."""
+    client = _make_client()
+    _make_provider(client, key_bits=128)
+    call_kwargs = client.write.call_args[1]
+    assert call_kwargs.get("key_bits") == 128
+
+
+# ── get_key_pair — index out of range ─────────────────────────────────────────
+
+
+def test_get_key_pair_index_out_of_range_raises() -> None:
+    """key_index beyond the slot list raises KeyProviderError."""
+    client = _make_client(keys_per_day=1)
+    provider = _make_provider(client, interval=datetime.timedelta(hours=24))
+
+    # Force index out of range by clearing the slot list to empty.
+    today = list(provider._keys.keys())[0]
+    provider._keys[today] = []
+
+    with pytest.raises(KeyProviderError, match="out of range"):
+        provider.get_key_pair()
