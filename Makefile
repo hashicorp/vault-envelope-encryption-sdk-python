@@ -40,7 +40,7 @@ dev-install: venv
 	$(VENV_PIP) install -e ".[dev]"
 
 acceptance-install: venv
-	$(VENV_PIP) install -e ".[dev,vault]"
+	$(VENV_PIP) install -e ".[dev]"
 
 fmt:
 	$(VENV_PYTHON) -m ruff format .

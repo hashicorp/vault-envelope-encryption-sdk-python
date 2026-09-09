@@ -11,11 +11,6 @@ location::
     from vault_envelope import TransitKeyProvider, ScheduledKeyProvider
     from vault_envelope import EnvelopeError, DecryptionError
 
-The concrete Vault-backed providers (TransitKeyProvider, ScheduledKeyProvider)
-require the ``vault`` optional extras::
-
-    pip install pytfe[vault]
-
 A module-level logger is created here but no handlers are attached — library
 convention requires callers to configure logging.
 """
@@ -31,27 +26,9 @@ from vault_envelope._constants import (
     VERSION,
 )
 
-# Concrete Vault-backed providers — require the ``vault`` optional extras.
-# Guard the import so that ``import vault_envelope`` succeeds even without hvac/cachetools,
-# but accessing TransitKeyProvider / ScheduledKeyProvider raises a clear ImportError.
-try:
-    from vault_envelope._scheduled_key_provider import ScheduledKeyProvider
-    from vault_envelope._transit_key_provider import TransitKeyProvider
-except ImportError as _vault_import_err:  # pragma: no cover
-    _msg = (
-        "TransitKeyProvider and ScheduledKeyProvider require the 'vault' extras.\n"
-        "Install them with:  pip install pytfe[vault]\n"
-        f"Missing dependency: {_vault_import_err}"
-    )
-
-    class TransitKeyProvider:  # type: ignore[no-redef]
-        def __init__(self, *a: object, **kw: object) -> None:
-            raise ImportError(_msg)
-
-    class ScheduledKeyProvider:  # type: ignore[no-redef]
-        def __init__(self, *a: object, **kw: object) -> None:
-            raise ImportError(_msg)
-
+# Concrete Vault-backed providers
+from vault_envelope._scheduled_key_provider import ScheduledKeyProvider
+from vault_envelope._transit_key_provider import TransitKeyProvider
 
 # Core streaming API
 from vault_envelope.encryption import (

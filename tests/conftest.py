@@ -21,63 +21,15 @@ inject them without code changes:
 from __future__ import annotations
 
 import os
-import sys
-import types
 import uuid
 
+import hvac  # type: ignore[import-untyped]
 import pytest
 
-# Try the real hvac first (present when [vault] extras are installed).
-# Only fall back to a minimal stub when hvac is absent, so that test files
-# can import vault_envelope modules that have ``import hvac.exceptions`` at
-# module level without failing during pytest collection.
 try:
-    import hvac  # type: ignore[import-untyped]
     import requests
 except ImportError:
-    hvac = None  # type: ignore[assignment]
     requests = None  # type: ignore[assignment]
-
-# ── hvac stub ─────────────────────────────────────────────────────────────────
-# Inject a minimal hvac stub only when the real package is absent.
-# This runs at module level so the stub is in sys.modules before any test
-# module is imported (fixtures run too late for module-level source imports).
-
-if "hvac" not in sys.modules:
-    _hvac_mod = types.ModuleType("hvac")
-    _exc_mod = types.ModuleType("hvac.exceptions")
-
-    class _VaultError(Exception):
-        pass
-
-    class _InvalidPath(_VaultError):
-        pass
-
-    class _Unauthorized(_VaultError):
-        pass
-
-    class _Forbidden(_VaultError):
-        pass
-
-    class _RateLimitExceeded(_VaultError):
-        pass
-
-    class _VaultDown(_VaultError):
-        pass
-
-    class _InternalServerError(_VaultError):
-        pass
-
-    _exc_mod.VaultError = _VaultError  # type: ignore[attr-defined]
-    _exc_mod.InvalidPath = _InvalidPath  # type: ignore[attr-defined]
-    _exc_mod.Unauthorized = _Unauthorized  # type: ignore[attr-defined]
-    _exc_mod.Forbidden = _Forbidden  # type: ignore[attr-defined]
-    _exc_mod.RateLimitExceeded = _RateLimitExceeded  # type: ignore[attr-defined]
-    _exc_mod.VaultDown = _VaultDown  # type: ignore[attr-defined]
-    _exc_mod.InternalServerError = _InternalServerError  # type: ignore[attr-defined]
-    _hvac_mod.exceptions = _exc_mod  # type: ignore[attr-defined]
-    sys.modules["hvac"] = _hvac_mod
-    sys.modules["hvac.exceptions"] = _exc_mod
 
 # ── Constants ──────────────────────────────────────────────────────────────────
 
@@ -107,11 +59,8 @@ def vault_client():  # type: ignore[return]  # noqa: ANN201
         VAULT_ADDR   — defaults to http://localhost:8200
         VAULT_TOKEN  — defaults to root
 
-    Skips the test if Vault is unreachable or hvac is not installed.
+    Skips the test if Vault is unreachable.
     """
-    if hvac is None:
-        pytest.skip("hvac is not installed; run: pip install pytfe[vault]")
-
     url = os.environ.get("VAULT_ADDR", "http://localhost:8200")
     token = os.environ.get("VAULT_TOKEN", "root")
 

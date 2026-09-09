@@ -15,6 +15,7 @@ dependencies = [
   "protobuf>=5.28.0,<6",
   "typing-extensions>=4.8",
   "cachetools>=5.3.0,<6",
+  "hvac>=2.3.0,<3",
 ]
 classifiers = [
   "License :: OSI Approved :: Mozilla Public License 2.0 (MPL 2.0)",
@@ -35,9 +36,6 @@ dev = [
     "ruff>=0.5.0,<1",
     "grpcio-tools>=1.65.0,<2",
     "types-protobuf>=5.28.0",
-]
-vault = [
-    "hvac>=2.3.0,<3",
 ]
 
 [project.urls]

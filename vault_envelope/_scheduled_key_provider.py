@@ -10,10 +10,6 @@ Each key is associated with a fixed time-slot determined by DailyKeyInterval.
 get_key_pair() returns the key for the current UTC time slot without contacting
 Vault.  decrypt_data_key() resolves via the in-memory edk_map first, then an
 optional LRU cache, then falls back to a live Vault decrypt call.
-
-Requires the ``vault`` optional extras::
-
-    pip install pytfe[vault]
 """
 
 from __future__ import annotations

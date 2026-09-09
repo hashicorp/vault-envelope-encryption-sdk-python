@@ -542,3 +542,100 @@ def test_get_key_pair_index_out_of_range_raises() -> None:
 
     with pytest.raises(KeyProviderError, match="out of range"):
         provider.get_key_pair()
+
+
+# ── Mocked equivalents of acceptance tests (no Vault server required) ─────────
+# These cover SDK-layer logic from test_acceptance.py that does not depend on
+# real Vault cryptography (key-window arithmetic, cache/edk_map resolution,
+# invalid-ciphertext error path, config validation against a mock Vault read).
+# Tests that verify actual Vault crypto (real DEK byte lengths from a live
+# derivedkeys endpoint) remain in test_acceptance.py.
+
+
+@pytest.mark.parametrize(
+    "days_past,days_future,interval_hours,expected_keys,expected_dates",
+    [
+        (1, 1, 24, 3, 3),
+        (0, 0, 24, 1, 1),
+        (1, 1, 1, 72, 3),
+    ],
+)
+def test_new_scheduled_key_provider_key_counts_mocked(
+    days_past: int,
+    days_future: int,
+    interval_hours: int,
+    expected_keys: int,
+    expected_dates: int,
+) -> None:
+    """Pre-generated key counts match window × interval arithmetic."""
+    keys_per_day = 24 // interval_hours
+    client = _make_client(keys_per_day=keys_per_day)
+    provider = _make_provider(
+        client,
+        days_past=days_past,
+        days_future=days_future,
+        interval=datetime.timedelta(hours=interval_hours),
+    )
+    assert provider._key_count() == expected_keys
+    assert len(provider._keys) == expected_dates
+
+
+def test_new_scheduled_key_provider_invalid_key_mocked() -> None:
+    """Non-existent key name raises ValueError('key not found')."""
+    import hvac.exceptions
+
+    client = MagicMock()
+    client.namespace = ""
+    client.read.side_effect = hvac.exceptions.InvalidPath("not found")
+    with pytest.raises(ValueError, match="key not found"):
+        ScheduledKeyProvider(
+            ProviderConfig(
+                client=client,
+                key_name="bad-key",
+                backend=TEST_BACKEND,
+                daily_key_interval=datetime.timedelta(hours=24),
+            )
+        )
+
+
+def test_decrypt_key_pair_scheduled_from_edk_map_mocked() -> None:
+    """In-window EDK resolves from edk_map without a Vault call."""
+    client = _make_client(keys_per_day=1)
+    provider = _make_provider(client, cache_size=1)
+    kp = provider.get_key_pair()
+    ct = _to_transit_ciphertext(kp.key_version, kp.edk)
+
+    dek = provider.decrypt_data_key(ct)
+    assert dek == kp.dek
+    assert ct in provider._edk_map
+    # Vault write was only called during construction, not during decrypt.
+    write_call_count_after_init = client.write.call_count
+    provider.decrypt_data_key(ct)
+    assert client.write.call_count == write_call_count_after_init
+
+
+def test_decrypt_key_pair_scheduled_cache_fallback_mocked() -> None:
+    """Cache fallback succeeds after edk_map entry is removed."""
+    client = _make_client(keys_per_day=1)
+    provider = _make_provider(client, cache_size=1)
+    kp = provider.get_key_pair()
+    ct = _to_transit_ciphertext(kp.key_version, kp.edk)
+
+    # Prime the cache via normal edk_map path.
+    dek = provider.decrypt_data_key(ct)
+    assert provider._cache is not None
+    provider._cache[ct] = dek  # ensure it is cached
+
+    # Remove from edk_map — only cache path can serve it now.
+    del provider._edk_map[ct]
+    provider._key_name = "bad-key"  # Vault fallback must not be reachable
+
+    assert provider.decrypt_data_key(ct) == kp.dek
+
+
+def test_decrypt_key_pair_scheduled_invalid_ciphertext_mocked() -> None:
+    """Completely invalid ciphertext raises KeyProviderError before Vault."""
+    client = _make_client(keys_per_day=1)
+    provider = _make_provider(client)
+    with pytest.raises(KeyProviderError):
+        provider.decrypt_data_key("invalid-ciphertext")

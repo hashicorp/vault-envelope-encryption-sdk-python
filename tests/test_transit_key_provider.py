@@ -564,3 +564,130 @@ def test_get_key_pair_with_context_sends_context() -> None:
     provider.get_key_pair()
     call_kwargs = client.write.call_args[1]
     assert call_kwargs.get("context") == _b64.b64encode(ctx).decode()
+
+
+# ── Mocked equivalents of acceptance tests (no Vault server required) ─────────
+# These cover the SDK-layer logic from test_acceptance.py that does not depend
+# on real Vault cryptography (config validation, cache behaviour, error paths).
+# Tests that verify actual Vault crypto (DEK byte lengths from a real Transit
+# endpoint, post-rotate version tracking) remain in test_acceptance.py.
+
+
+def test_check_common_config_valid_mocked() -> None:
+    """Valid config constructs without error."""
+    client = _make_client(read_response=_key_read_response([1]))
+    TransitKeyProvider(
+        ProviderConfig(
+            client=client,
+            key_name=TEST_KEY_NAME,
+            backend=TEST_BACKEND,
+            cache_size=1,
+        )
+    )
+
+
+def test_check_common_config_invalid_key_name_mocked() -> None:
+    """Non-existent key name raises ValueError('key not found')."""
+    import hvac.exceptions
+
+    client = MagicMock()
+    client.namespace = ""
+    client.read.side_effect = hvac.exceptions.InvalidPath("not found")
+    with pytest.raises(ValueError, match="key not found"):
+        TransitKeyProvider(
+            ProviderConfig(
+                client=client,
+                key_name="bad-key",
+                backend=TEST_BACKEND,
+            )
+        )
+
+
+def test_check_common_config_invalid_key_version_mocked() -> None:
+    """Requesting a version beyond the latest raises ValueError."""
+    client = _make_client(read_response=_key_read_response([1]))
+    with pytest.raises(ValueError, match="invalid key version"):
+        TransitKeyProvider(
+            ProviderConfig(
+                client=client,
+                key_name=TEST_KEY_NAME,
+                backend=TEST_BACKEND,
+                key_version=99,
+            )
+        )
+
+
+@pytest.mark.parametrize("key_bits", [128, 256, 512])
+def test_check_common_config_valid_key_bits_mocked(key_bits: int) -> None:
+    """Valid key_bits values are accepted without error."""
+    client = _make_client(read_response=_key_read_response([1]))
+    TransitKeyProvider(
+        ProviderConfig(
+            client=client,
+            key_name=TEST_KEY_NAME,
+            backend=TEST_BACKEND,
+            key_bits=key_bits,
+        )
+    )
+
+
+def test_check_common_config_invalid_key_bits_mocked() -> None:
+    """Invalid key_bits raises ValueError before contacting Vault."""
+    client = _make_client(read_response=_key_read_response([1]))
+    with pytest.raises(ValueError, match="invalid key size"):
+        TransitKeyProvider(
+            ProviderConfig(
+                client=client,
+                key_name=TEST_KEY_NAME,
+                backend=TEST_BACKEND,
+                key_bits=24,
+            )
+        )
+
+
+def test_decrypt_key_pair_transit_cache_hit_mocked() -> None:
+    """After first decrypt, cache hit bypasses Vault on second call."""
+    client = _make_client()
+    provider = TransitKeyProvider(
+        ProviderConfig(
+            client=client,
+            key_name=TEST_KEY_NAME,
+            backend=TEST_BACKEND,
+            cache_size=1,
+        )
+    )
+    kp = provider.get_key_pair()
+    ct = _to_transit_ciphertext(kp.key_version, kp.edk)
+
+    client.write.return_value = _decrypt_response(kp.dek)
+    dek1 = provider.decrypt_data_key(ct)
+    assert provider._cache is not None
+    assert ct in provider._cache
+
+    # Corrupt so any Vault call would fail — must still resolve from cache.
+    provider._key_name = "bad-key"
+    assert provider.decrypt_data_key(ct) == dek1
+
+
+def test_decrypt_key_pair_transit_no_cache_fails_after_corruption_mocked() -> None:
+    """Without a cache, corrupting key_name makes second decrypt fail."""
+    client = _make_client()
+    provider = TransitKeyProvider(
+        ProviderConfig(
+            client=client,
+            key_name=TEST_KEY_NAME,
+            backend=TEST_BACKEND,
+            cache_size=0,
+        )
+    )
+    kp = provider.get_key_pair()
+    ct = _to_transit_ciphertext(kp.key_version, kp.edk)
+
+    client.write.return_value = _decrypt_response(kp.dek)
+    assert provider.decrypt_data_key(ct) == kp.dek
+    assert provider._cache is None
+
+    provider._key_name = "bad-key"
+    client.write.side_effect = Exception("no such key")
+    with pytest.raises(KeyProviderError):
+        provider.decrypt_data_key(ct)

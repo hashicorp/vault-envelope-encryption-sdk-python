@@ -7,10 +7,6 @@ Python port of transit_key_provider.go.  Each call to get_key_pair() requests
 a fresh plaintext data key from Vault's Transit secrets engine and returns
 it together with its encrypted form (EDK).  Decryption of EDKs can optionally
 be cached in an in-process LRU cache to avoid round-trips on repeated reads.
-
-Requires the ``vault`` optional extras::
-
-    pip install pytfe[vault]
 """
 
 from __future__ import annotations
