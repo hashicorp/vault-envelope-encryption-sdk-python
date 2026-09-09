@@ -13,6 +13,7 @@ import base64
 import datetime
 from unittest.mock import MagicMock
 
+import hvac.exceptions
 import pytest
 
 from vault_envelope._scheduled_key_provider import ScheduledKeyProvider
@@ -413,8 +414,6 @@ def test_get_key_data_empty_namespace() -> None:
 )
 def test_fetch_keys_vault_http_errors(exc_name: str, match: str) -> None:
     """Vault HTTP errors on the derivedkeys write surface as KeyProviderError."""
-    import hvac.exceptions
-
     client = _make_client()
     client.write.side_effect = getattr(hvac.exceptions, exc_name)("simulated")
     with pytest.raises(KeyProviderError, match=match):
@@ -423,7 +422,6 @@ def test_fetch_keys_vault_http_errors(exc_name: str, match: str) -> None:
 
 def test_fetch_keys_vault_error_catch_all() -> None:
     """An unrecognised VaultError subclass surfaces as KeyProviderError('Vault error')."""
-    import hvac.exceptions
 
     class OddVaultError(hvac.exceptions.VaultError):
         pass
@@ -582,8 +580,6 @@ def test_new_scheduled_key_provider_key_counts_mocked(
 
 def test_new_scheduled_key_provider_invalid_key_mocked() -> None:
     """Non-existent key name raises ValueError('key not found')."""
-    import hvac.exceptions
-
     client = MagicMock()
     client.namespace = ""
     client.read.side_effect = hvac.exceptions.InvalidPath("not found")

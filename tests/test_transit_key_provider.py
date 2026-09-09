@@ -12,6 +12,7 @@ from __future__ import annotations
 import base64
 from unittest.mock import MagicMock
 
+import hvac.exceptions
 import pytest
 
 from vault_envelope._transit_key_provider import TransitKeyProvider
@@ -186,8 +187,6 @@ def test_new_transit_key_provider_key_not_found() -> None:
 )
 def test_new_transit_key_provider_vault_http_errors(exc_name: str, match: str) -> None:
     """Specific Vault HTTP errors raise descriptive ValueError messages."""
-    import hvac.exceptions
-
     client = _make_client()
     client.read.side_effect = getattr(hvac.exceptions, exc_name)("simulated")
 
@@ -448,8 +447,6 @@ def test_get_key_data_with_namespace() -> None:
 )
 def test_get_key_pair_vault_http_errors(exc_name: str, match: str) -> None:
     """Vault HTTP errors on the datakeys write are surfaced as KeyProviderError."""
-    import hvac.exceptions
-
     client = _make_client()
     provider = TransitKeyProvider(
         ProviderConfig(client=client, key_name=TEST_KEY_NAME, backend=TEST_BACKEND)
@@ -461,7 +458,6 @@ def test_get_key_pair_vault_http_errors(exc_name: str, match: str) -> None:
 
 def test_get_key_pair_vault_error_catch_all() -> None:
     """An unrecognised VaultError subclass surfaces as KeyProviderError('Vault error')."""
-    import hvac.exceptions
 
     class OddVaultError(hvac.exceptions.VaultError):
         pass
@@ -588,8 +584,6 @@ def test_check_common_config_valid_mocked() -> None:
 
 def test_check_common_config_invalid_key_name_mocked() -> None:
     """Non-existent key name raises ValueError('key not found')."""
-    import hvac.exceptions
-
     client = MagicMock()
     client.namespace = ""
     client.read.side_effect = hvac.exceptions.InvalidPath("not found")

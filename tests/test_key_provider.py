@@ -7,6 +7,7 @@ import base64
 import datetime
 from unittest.mock import MagicMock
 
+import hvac.exceptions
 import pytest
 
 from vault_envelope._proto.envelope_encryption_pb2 import KeyData
@@ -234,8 +235,6 @@ def test_decrypt_key_generic_exception_raises() -> None:
 )
 def test_decrypt_key_vault_http_errors(exc_name: str, match: str) -> None:
     """Each hvac HTTP error maps to a KeyProviderError with the right message."""
-    import hvac.exceptions
-
     client = MagicMock()
     client.write.side_effect = getattr(hvac.exceptions, exc_name)("simulated")
     with pytest.raises(KeyProviderError, match=match):
@@ -244,7 +243,6 @@ def test_decrypt_key_vault_http_errors(exc_name: str, match: str) -> None:
 
 def test_decrypt_key_vault_error_catch_all() -> None:
     """A VaultError subclass not explicitly listed falls through to VaultError handler."""
-    import hvac.exceptions
 
     class CustomVaultError(hvac.exceptions.VaultError):
         pass
@@ -278,7 +276,6 @@ def test_check_common_config_generic_exception_raises() -> None:
 
 def test_check_common_config_vault_error_catch_all() -> None:
     """An unrecognised VaultError subclass raises ValueError('Vault error')."""
-    import hvac.exceptions
 
     class WeirdVaultError(hvac.exceptions.VaultError):
         pass
@@ -293,8 +290,6 @@ def test_check_common_config_vault_error_catch_all() -> None:
 
 def test_check_common_config_invalid_path_raises() -> None:
     """InvalidPath from client.read raises ValueError('key not found')."""
-    import hvac.exceptions
-
     client = MagicMock()
     client.read.side_effect = hvac.exceptions.InvalidPath("not there")
     with pytest.raises(ValueError, match="key not found"):
