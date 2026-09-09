@@ -5,8 +5,6 @@
 
 import base64
 import datetime
-import sys
-import types
 from unittest.mock import MagicMock
 
 import pytest
@@ -163,51 +161,6 @@ def test_round_trip_parse_and_encode() -> None:
 
 
 # ── _decrypt_key ──────────────────────────────────────────────────────────────
-
-
-@pytest.fixture(autouse=True)
-def _patch_hvac_for_key_provider():
-    """Inject a minimal hvac.exceptions stub so _decrypt_key can import it."""
-    if "hvac" not in sys.modules:
-        hvac_mod = types.ModuleType("hvac")
-        exc_mod = types.ModuleType("hvac.exceptions")
-
-        class VaultError(Exception):
-            pass
-
-        class InvalidPath(VaultError):
-            pass
-
-        class Unauthorized(VaultError):
-            pass
-
-        class Forbidden(VaultError):
-            pass
-
-        class RateLimitExceeded(VaultError):
-            pass
-
-        class VaultDown(VaultError):
-            pass
-
-        class InternalServerError(VaultError):
-            pass
-
-        exc_mod.VaultError = VaultError  # type: ignore[attr-defined]
-        exc_mod.InvalidPath = InvalidPath  # type: ignore[attr-defined]
-        exc_mod.Unauthorized = Unauthorized  # type: ignore[attr-defined]
-        exc_mod.Forbidden = Forbidden  # type: ignore[attr-defined]
-        exc_mod.RateLimitExceeded = RateLimitExceeded  # type: ignore[attr-defined]
-        exc_mod.VaultDown = VaultDown  # type: ignore[attr-defined]
-        exc_mod.InternalServerError = InternalServerError  # type: ignore[attr-defined]
-        hvac_mod.exceptions = exc_mod  # type: ignore[attr-defined]
-        sys.modules["hvac"] = hvac_mod
-        sys.modules["hvac.exceptions"] = exc_mod
-        yield
-        sys.modules.pop("hvac", None)
-        sys.modules.pop("hvac.exceptions", None)
-    else:
-        yield
 
 
 def _make_decrypt_client(plaintext_b64: str | None = "AAAA") -> MagicMock:

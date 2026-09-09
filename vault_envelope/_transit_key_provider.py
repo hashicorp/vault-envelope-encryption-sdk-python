@@ -21,6 +21,7 @@ import threading
 from typing import Any, cast
 
 import cachetools
+import hvac.exceptions
 
 from vault_envelope._proto.envelope_encryption_pb2 import KeyData
 from vault_envelope.exceptions import KeyProviderError
@@ -87,8 +88,6 @@ class TransitKeyProvider(KeyProvider):
             data["bits"] = self._key_bits
         if self._context:
             data["context"] = self._context
-
-        import hvac.exceptions
 
         try:
             resp = self._client.write(

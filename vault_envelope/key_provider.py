@@ -20,6 +20,8 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
+import hvac.exceptions
+
 if TYPE_CHECKING:
     import hvac  # noqa: F401
 
@@ -185,8 +187,6 @@ def _decrypt_key(
 
     Go equivalent: decryptKey() in key_provider.go
     """
-    import hvac.exceptions
-
     data: dict[str, Any] = {"ciphertext": edk_str}
     if context:
         data["context"] = context
@@ -259,8 +259,6 @@ def _check_common_config(config: ProviderConfig) -> None:
 
     # Read the key metadata from Vault to confirm it exists.
     # Go: config.Client.Logical().Read(fmt.Sprintf("%s/keys/%s", backend, keyName))
-    import hvac.exceptions
-
     try:
         resp = config.client.read(f"{config.backend}/keys/{config.key_name}")
     except hvac.exceptions.InvalidPath:

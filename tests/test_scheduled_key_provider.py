@@ -11,8 +11,6 @@ from __future__ import annotations
 
 import base64
 import datetime
-import sys
-import types
 from unittest.mock import MagicMock
 
 import pytest
@@ -78,54 +76,6 @@ def _make_client(
     else:
         client.write.return_value = _derivedkeys_response(keys_per_day, key_version)
     return client
-
-
-# ── Patch hvac.exceptions so tests run without hvac installed ─────────────────
-
-
-@pytest.fixture(autouse=True)
-def _patch_hvac_exceptions():
-    """Ensure hvac.exceptions is importable even without hvac installed."""
-    if "hvac" not in sys.modules:
-        hvac_mod = types.ModuleType("hvac")
-        exc_mod = types.ModuleType("hvac.exceptions")
-
-        class VaultError(Exception):
-            pass
-
-        class InvalidPath(VaultError):
-            pass
-
-        class Unauthorized(VaultError):
-            pass
-
-        class Forbidden(VaultError):
-            pass
-
-        class RateLimitExceeded(VaultError):
-            pass
-
-        class VaultDown(VaultError):
-            pass
-
-        class InternalServerError(VaultError):
-            pass
-
-        exc_mod.VaultError = VaultError  # type: ignore[attr-defined]
-        exc_mod.InvalidPath = InvalidPath  # type: ignore[attr-defined]
-        exc_mod.Unauthorized = Unauthorized  # type: ignore[attr-defined]
-        exc_mod.Forbidden = Forbidden  # type: ignore[attr-defined]
-        exc_mod.RateLimitExceeded = RateLimitExceeded  # type: ignore[attr-defined]
-        exc_mod.VaultDown = VaultDown  # type: ignore[attr-defined]
-        exc_mod.InternalServerError = InternalServerError  # type: ignore[attr-defined]
-        hvac_mod.exceptions = exc_mod  # type: ignore[attr-defined]
-        sys.modules["hvac"] = hvac_mod
-        sys.modules["hvac.exceptions"] = exc_mod
-        yield
-        sys.modules.pop("hvac", None)
-        sys.modules.pop("hvac.exceptions", None)
-    else:
-        yield
 
 
 # ── Convenience factory ───────────────────────────────────────────────────────
