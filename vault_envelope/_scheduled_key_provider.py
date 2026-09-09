@@ -25,6 +25,7 @@ import threading
 from typing import Any, cast
 
 import cachetools
+import hvac.exceptions
 
 from vault_envelope._proto.envelope_encryption_pb2 import KeyData
 from vault_envelope.exceptions import KeyProviderError
@@ -128,8 +129,6 @@ class ScheduledKeyProvider(KeyProvider):
         if config.key_bits:
             data["key_bits"] = config.key_bits
 
-        import hvac.exceptions
-
         try:
             resp = self._client.write(
                 f"{self._backend}/derivedkeys/plaintext/{self._key_name}", **data
@@ -189,7 +188,13 @@ class ScheduledKeyProvider(KeyProvider):
                 raise KeyProviderError(f"error base64 decoding dek: {exc}") from exc
 
             kp = KeyPair(key_version=version, edk=edk_bytes, dek=dek_bytes)
-            slots[key_index] = kp
+            try:
+                slots[key_index] = kp
+            except IndexError:
+                raise KeyProviderError(
+                    f"Vault returned key_index {key_index} which is out of range "
+                    f"for keys_per_day={keys_per_day}"
+                ) from None
             self._edk_map[edk_str] = kp
 
         self._keys[date_str] = slots
