@@ -18,12 +18,9 @@ import datetime
 import logging
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 import hvac.exceptions
-
-if TYPE_CHECKING:
-    import hvac  # noqa: F401
 
 from vault_envelope._proto.envelope_encryption_pb2 import KeyData
 from vault_envelope.exceptions import KeyProviderError
@@ -48,11 +45,9 @@ class ProviderConfig:
     """Configuration for TransitKeyProvider and ScheduledKeyProvider.
 
     Go equivalent: type ProviderConfig struct { ... }
-    Fields that require a Vault client are typed as Any; the concrete providers
-    in PR 3 will annotate them as hvac.Client.
     """
 
-    # A Vault API client authenticated to Vault (hvac.Client in PR 3).
+    # An authenticated hvac.Client instance pointed at the Vault server.
     client: Any = None
 
     # The name of the Transit key used for DEK encryption / derivation.
