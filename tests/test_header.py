@@ -134,3 +134,78 @@ def test_header_to_map_empty_header_returns_empty_dict() -> None:
     h = Header()
     m = header_to_map(h)
     assert m == {}
+
+
+def test_header_to_map_created_field() -> None:
+    """header_to_map includes 'created' when the timestamp is set."""
+    from google.protobuf import timestamp_pb2
+
+    h = new_header()
+    h.v1.created.CopyFrom(timestamp_pb2.Timestamp(seconds=1_700_000_000))
+    m = header_to_map(h)
+    assert "created" in m
+    assert "2023" in m["created"]  # sanity-check the ISO string year
+
+
+def test_header_to_map_encoding_and_mime_type() -> None:
+    """header_to_map includes encoding and mime_type when set."""
+    h = new_header()
+    h.v1.encoding = "base64"
+    h.v1.mime_type = "application/octet-stream"
+    m = header_to_map(h)
+    assert m["encoding"] == "base64"
+    assert m["mime_type"] == "application/octet-stream"
+
+
+def test_read_header_raises_on_truncated_length_prefix() -> None:
+    """Stream that ends after magic with less than 4 bytes for the length prefix raises."""
+    # Provide magic + only 2 bytes — not enough for the 4-byte LE length prefix.
+    stream = io.BytesIO(MAGIC + b"\x01\x02")
+    with pytest.raises(HeaderParseError, match="stream too short"):
+        read_header(stream)
+
+
+def test_header_to_map_length_field() -> None:
+    """header_to_map includes 'length' when set."""
+    h = new_header()
+    h.v1.length = 1024
+    m = header_to_map(h)
+    assert m["length"] == 1024
+
+
+def test_header_to_map_algo_params() -> None:
+    """header_to_map includes hkdf_algorithm and ciphertext_segment_size from algo_params."""
+    from vault_envelope._proto.envelope_encryption_pb2 import AlgorithmParameters
+
+    h = new_header()
+    h.v1.algo_params.CopyFrom(
+        AlgorithmParameters(hkdfAlgo="HMAC_SHA256", ciphertextSegmentSize=65536)
+    )
+    m = header_to_map(h)
+    assert m["hkdf_algorithm"] == "HMAC_SHA256"
+    assert m["ciphertext_segment_size"] == 65536
+
+
+def test_write_preamble_serialise_exception_raises() -> None:
+    """write_preamble raises HeaderParseError when dest.write raises an IOError.
+
+    SerializeToString on a protobuf C extension cannot be patched directly;
+    we instead trigger the except branch by making dest.write raise, which is
+    caught by the outer try block in write_preamble.
+    """
+
+    class ErrorDest(io.RawIOBase):
+        def write(self, b: bytes | bytearray) -> int:  # type: ignore[override]
+            raise OSError("disk full")
+
+        def writable(self) -> bool:
+            return True
+
+    # write_preamble calls dest.write(preamble) — the OSError propagates through
+    # the try/except in the caller (encryption.py) as EncryptionError.
+    from tests.test_encryption import FakeKeyProvider  # type: ignore[attr-defined]
+    from vault_envelope.encryption import new_encrypting_writer
+    from vault_envelope.exceptions import EncryptionError
+
+    with pytest.raises(EncryptionError, match="error committing header"):
+        new_encrypting_writer(FakeKeyProvider(), ErrorDest())

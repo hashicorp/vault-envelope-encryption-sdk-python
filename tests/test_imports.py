@@ -28,11 +28,19 @@ def test_header_api_importable() -> None:
 
 
 def test_key_provider_types_importable() -> None:
-    from vault_envelope import KeyPair, KeyProvider, ProviderConfig
+    from vault_envelope import (
+        KeyPair,
+        KeyProvider,
+        ProviderConfig,
+        ScheduledKeyProvider,
+        TransitKeyProvider,
+    )
 
     assert KeyProvider is not None
     assert KeyPair is not None
     assert ProviderConfig is not None
+    assert TransitKeyProvider is not None
+    assert ScheduledKeyProvider is not None
 
 
 def test_exceptions_importable() -> None:
@@ -88,6 +96,8 @@ def test_all_exports_present() -> None:
         "KeyProvider",
         "KeyPair",
         "ProviderConfig",
+        "TransitKeyProvider",
+        "ScheduledKeyProvider",
         "EnvelopeError",
         "InvalidMagicError",
         "HeaderParseError",

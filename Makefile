@@ -1,4 +1,4 @@
-.PHONY: help fmt fmt-check lint check test install dev-install type-check clean all venv activate
+.PHONY: help fmt fmt-check lint check test install dev-install acceptance-install type-check clean all venv activate
 
 PYTHON := python3.12
 SRC_DIR := vault_envelope
@@ -13,6 +13,7 @@ help:
 	@echo "  activate         Show command to activate virtual environment"
 	@echo "  install          Install package dependencies"
 	@echo "  dev-install      Install package and development dependencies"
+	@echo "  acceptance-install Install package with dev + vault extras"
 	@echo "  fmt              Format code"
 	@echo "  fmt-check        Check code formatting"
 	@echo "  lint             Run linting"
@@ -36,6 +37,9 @@ install: venv
 	$(VENV_PIP) install -e .
 
 dev-install: venv
+	$(VENV_PIP) install -e ".[dev]"
+
+acceptance-install: venv
 	$(VENV_PIP) install -e ".[dev]"
 
 fmt:

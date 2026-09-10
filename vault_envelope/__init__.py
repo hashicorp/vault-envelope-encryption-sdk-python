@@ -8,6 +8,7 @@ location::
 
     from vault_envelope import new_encrypting_writer, new_decrypting_reader
     from vault_envelope import KeyProvider, KeyPair, ProviderConfig
+    from vault_envelope import TransitKeyProvider, ScheduledKeyProvider
     from vault_envelope import EnvelopeError, DecryptionError
 
 A module-level logger is created here but no handlers are attached — library
@@ -24,6 +25,10 @@ from vault_envelope._constants import (
     MAGIC,
     VERSION,
 )
+
+# Concrete Vault-backed providers
+from vault_envelope._scheduled_key_provider import ScheduledKeyProvider
+from vault_envelope._transit_key_provider import TransitKeyProvider
 
 # Core streaming API
 from vault_envelope.encryption import (
@@ -61,10 +66,13 @@ __all__ = [
     "read_header",
     "write_preamble",
     "header_to_map",
-    # Key provider
+    # Key provider ABC and data types
     "KeyProvider",
     "KeyPair",
     "ProviderConfig",
+    # Concrete Vault-backed providers
+    "TransitKeyProvider",
+    "ScheduledKeyProvider",
     # Exceptions
     "EnvelopeError",
     "InvalidMagicError",

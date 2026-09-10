@@ -7,7 +7,8 @@ Python equivalents of Go's KeyProvider interface, KeyPair struct, and
 ProviderConfig struct from key_provider.go.
 
 Concrete providers (TransitKeyProvider, ScheduledKeyProvider) live in
-PR 3 and depend on a live Vault client.  Only the client-free parts land here.
+_transit_key_provider.py and _scheduled_key_provider.py and depend on a
+live Vault client.  Only the client-free parts land here.
 """
 
 from __future__ import annotations
@@ -18,6 +19,8 @@ import logging
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from typing import Any
+
+import hvac.exceptions
 
 from vault_envelope._proto.envelope_encryption_pb2 import KeyData
 from vault_envelope.exceptions import KeyProviderError
@@ -42,11 +45,9 @@ class ProviderConfig:
     """Configuration for TransitKeyProvider and ScheduledKeyProvider.
 
     Go equivalent: type ProviderConfig struct { ... }
-    Fields that require a Vault client are typed as Any; the concrete providers
-    in PR 3 will annotate them as hvac.Client.
     """
 
-    # A Vault API client authenticated to Vault (hvac.Client in PR 3).
+    # An authenticated hvac.Client instance pointed at the Vault server.
     client: Any = None
 
     # The name of the Transit key used for DEK encryption / derivation.
@@ -129,6 +130,11 @@ def _parse_edk_ciphertext(edk: str) -> tuple[int, bytes]:
     Expected format: ``vault:v{n}:{base64}``
 
     Raises KeyProviderError for malformed input.
+
+    Note: the Go SDK raises ``"invalid edk"`` for a bad format.  Python raises
+    ``"invalid edk format: ..."`` (includes the offending value) to aid debugging.
+    This is an intentional Python-only improvement — callers should test for
+    KeyProviderError rather than matching the message string exactly.
     """
     parts = edk.split(":")
     if len(parts) != 3 or parts[0] != "vault":
@@ -144,7 +150,7 @@ def _parse_edk_ciphertext(edk: str) -> tuple[int, bytes]:
         raise KeyProviderError(f"failed to parse version from EDK: {exc}") from exc
 
     try:
-        ciphertext = base64.b64decode(parts[2])
+        ciphertext = base64.b64decode(parts[2], validate=True)
     except Exception as exc:
         raise KeyProviderError(f"error decoding ciphertext: {exc}") from exc
 
@@ -157,3 +163,126 @@ def _to_transit_ciphertext(version: int, ciphertext: bytes) -> str:
     Go: fmt.Sprintf("vault:v%d:%s", version, base64.StdEncoding.EncodeToString(ciphertext))
     """
     return f"vault:v{version}:{base64.b64encode(ciphertext).decode()}"
+
+
+# ── Shared Vault helpers ───────────────────────────────────────────────────────
+# Go equivalent: decryptKey in key_provider.go
+
+
+def _decrypt_key(
+    backend: str,
+    key_name: str,
+    edk_str: str,
+    context: str,
+    client: Any,
+) -> bytes:
+    """Decrypt *edk_str* using Vault Transit and return the plaintext DEK.
+
+    Raises KeyProviderError on any Vault or network error.
+
+    Go equivalent: decryptKey() in key_provider.go
+    """
+    data: dict[str, Any] = {"ciphertext": edk_str}
+    if context:
+        data["context"] = context
+
+    try:
+        resp = client.write(f"{backend}/decrypt/{key_name}", **data)
+    except hvac.exceptions.InvalidPath:
+        raise KeyProviderError(f"key not found: {key_name}") from None
+    except hvac.exceptions.Unauthorized:
+        raise KeyProviderError(
+            "unauthorized: check Vault token or auth method"
+        ) from None
+    except hvac.exceptions.Forbidden:
+        raise KeyProviderError(
+            f"forbidden: token lacks decrypt access to {backend}/decrypt/{key_name}"
+        ) from None
+    except hvac.exceptions.RateLimitExceeded as exc:
+        raise KeyProviderError(f"Vault rate limit exceeded: {exc}") from exc
+    except hvac.exceptions.VaultDown as exc:
+        raise KeyProviderError(f"Vault is unavailable: {exc}") from exc
+    except hvac.exceptions.InternalServerError as exc:
+        raise KeyProviderError(f"Vault internal server error: {exc}") from exc
+    except hvac.exceptions.VaultError as exc:
+        raise KeyProviderError(f"Vault error: {exc}") from exc
+    except Exception as exc:
+        raise KeyProviderError(f"error decrypting key: {exc}") from exc
+
+    if resp is None:
+        raise KeyProviderError("got nil response from transit")
+
+    plaintext = resp.get("data", {}).get("plaintext")
+    if plaintext is None:
+        raise KeyProviderError("missing plaintext in response")
+
+    try:
+        dek = base64.b64decode(plaintext, validate=True)
+    except Exception as exc:
+        raise KeyProviderError(f"error decoding dek: {exc}") from exc
+
+    return dek
+
+
+# ── Shared config validation ───────────────────────────────────────────────────
+# Go equivalent: checkCommonConfig in key_provider.go
+
+
+def _check_common_config(config: ProviderConfig) -> None:
+    """Validate the fields that are common to both concrete key providers.
+
+    Raises ValueError with exact Go-parity messages on any invalid field.
+    Also verifies the key exists in Vault and, when a non-zero KeyVersion is
+    requested, that the version is present in the key's version map.
+
+    Go: checkCommonConfig(config ProviderConfig) error
+    """
+    if config.client is None:
+        raise ValueError("missing client")
+
+    if config.cache_size < 0:
+        raise ValueError("cache size must not be negative")
+
+    if config.backend == "":
+        raise ValueError("missing backend")
+
+    if config.key_name == "":
+        raise ValueError("missing key name")
+
+    if config.key_bits != 0 and config.key_bits not in (128, 256, 512):
+        raise ValueError("invalid key size: must be 128, 256, or 512")
+
+    # Read the key metadata from Vault to confirm it exists.
+    # Go: config.Client.Logical().Read(fmt.Sprintf("%s/keys/%s", backend, keyName))
+    try:
+        resp = config.client.read(f"{config.backend}/keys/{config.key_name}")
+    except hvac.exceptions.InvalidPath:
+        raise ValueError("key not found") from None
+    except hvac.exceptions.Unauthorized:
+        raise ValueError("unauthorized: check Vault token or auth method") from None
+    except hvac.exceptions.Forbidden:
+        raise ValueError(
+            f"forbidden: token lacks read access to {config.backend}/keys/{config.key_name}"
+        ) from None
+    except hvac.exceptions.RateLimitExceeded as exc:
+        raise ValueError(f"Vault rate limit exceeded: {exc}") from exc
+    except hvac.exceptions.VaultDown as exc:
+        raise ValueError(f"Vault is unavailable: {exc}") from exc
+    except hvac.exceptions.InternalServerError as exc:
+        raise ValueError(f"Vault internal server error: {exc}") from exc
+    except hvac.exceptions.VaultError as exc:
+        raise ValueError(f"Vault error: {exc}") from exc
+    except Exception as exc:
+        raise ValueError(f"error reading key: {exc}") from exc
+
+    if resp is None:
+        raise ValueError("key not found")
+
+    if config.key_version > 0:
+        data = resp.get("data") or {}
+        if "keys" not in data:
+            raise ValueError("keys not found in response")
+        if str(config.key_version) not in data["keys"]:
+            raise ValueError(
+                f"invalid key version {config.key_version} for key {config.key_name}"
+            )
