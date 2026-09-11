@@ -1,7 +1,7 @@
 # Copyright IBM Corp. 2026
 # SPDX-License-Identifier: MPL-2.0
 
-"""Tests for vault_envelope.encryption — encrypt/decrypt API, error cases, round-trips."""
+"""Tests for vault_envelope streaming API — encrypt/decrypt, error cases, round-trips."""
 
 import io
 import os
@@ -10,13 +10,13 @@ import struct
 import pytest
 from tink.core import TinkError
 
-from vault_envelope._constants import MAGIC
-from vault_envelope._proto.envelope_encryption_pb2 import KeyData
-from vault_envelope.encryption import (
+from vault_envelope import (
     EncryptingWriter,
     new_decrypting_reader,
     new_encrypting_writer,
 )
+from vault_envelope._constants import MAGIC
+from vault_envelope._proto.envelope_encryption_pb2 import KeyData
 from vault_envelope.exceptions import (
     EncryptionError,
     InvalidMagicError,

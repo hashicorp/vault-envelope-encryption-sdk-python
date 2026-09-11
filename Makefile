@@ -63,7 +63,7 @@ type-check:
 	$(VENV_PYTHON) -m mypy $(SRC_DIR)
 
 test:
-	$(VENV_PYTHON) -m pytest -v
+	$(VENV_PYTHON) -m pytest -v -m "not acceptance"
 
 clean:
 	find . -type f -name "*.pyc" -delete

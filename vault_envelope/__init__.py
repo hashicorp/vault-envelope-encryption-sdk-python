@@ -6,7 +6,7 @@
 Re-exports the full public API so callers can import everything from a single
 location::
 
-    from vault_envelope import new_encrypting_writer, new_decrypting_reader
+    from vault_envelope import new_encrypting_stream, new_decrypting_stream
     from vault_envelope import KeyProvider, KeyPair, ProviderConfig
     from vault_envelope import TransitKeyProvider, ScheduledKeyProvider
     from vault_envelope import EnvelopeError, DecryptionError
@@ -28,14 +28,14 @@ from vault_envelope._constants import (
 
 # Concrete Vault-backed providers
 from vault_envelope._scheduled_key_provider import ScheduledKeyProvider
-from vault_envelope._transit_key_provider import TransitKeyProvider
 
-# Core streaming API
-from vault_envelope.encryption import (
-    EncryptingWriter,
-    new_decrypting_reader,
-    new_encrypting_writer,
+# Core streaming API — canonical names (PR 5)
+from vault_envelope._streams import (
+    EncryptingStream,
+    new_decrypting_stream,
+    new_encrypting_stream,
 )
+from vault_envelope._transit_key_provider import TransitKeyProvider
 
 # Public exception hierarchy
 from vault_envelope.exceptions import (
@@ -53,11 +53,20 @@ from vault_envelope.header import header_to_map, new_header, read_header, write_
 # Key provider ABC and data types
 from vault_envelope.key_provider import KeyPair, KeyProvider, ProviderConfig
 
+# Backward-compatible aliases — old names kept so existing callers are not broken
+EncryptingWriter = EncryptingStream
+new_encrypting_writer = new_encrypting_stream
+new_decrypting_reader = new_decrypting_stream
+
 # SDK-wide logger — callers attach handlers; the library itself never does.
 logger: logging.Logger = logging.getLogger("vault_envelope")
 
 __all__ = [
-    # Streaming API
+    # Streaming API — canonical names
+    "new_encrypting_stream",
+    "new_decrypting_stream",
+    "EncryptingStream",
+    # Streaming API — backward-compatible aliases
     "new_encrypting_writer",
     "new_decrypting_reader",
     "EncryptingWriter",

@@ -18,6 +18,18 @@ def test_streaming_api_importable() -> None:
     assert EncryptingWriter is not None
 
 
+def test_stream_api_importable() -> None:
+    from vault_envelope import (
+        EncryptingStream,
+        new_decrypting_stream,
+        new_encrypting_stream,
+    )
+
+    assert callable(new_encrypting_stream)
+    assert callable(new_decrypting_stream)
+    assert EncryptingStream is not None
+
+
 def test_header_api_importable() -> None:
     from vault_envelope import header_to_map, new_header, read_header, write_preamble
 
@@ -86,27 +98,38 @@ def test_all_exports_present() -> None:
     import vault_envelope
 
     expected = {
+        # Canonical stream names (PR 5)
+        "new_encrypting_stream",
+        "new_decrypting_stream",
+        "EncryptingStream",
+        # Backward-compat aliases
         "new_encrypting_writer",
         "new_decrypting_reader",
         "EncryptingWriter",
+        # Header
         "new_header",
         "read_header",
         "write_preamble",
         "header_to_map",
+        # Key provider
         "KeyProvider",
         "KeyPair",
         "ProviderConfig",
         "TransitKeyProvider",
         "ScheduledKeyProvider",
+        # Exceptions
         "EnvelopeError",
         "InvalidMagicError",
         "HeaderParseError",
         "DecryptionError",
         "EncryptionError",
         "KeyProviderError",
+        # Constants
         "MAGIC",
         "VERSION",
         "ALGORITHM_NAME",
+        "DEFAULT_HKDF_ALGO",
+        "DEFAULT_CIPHERTEXT_SEGMENT_SIZE",
     }
     missing = expected - set(vault_envelope.__all__)
     assert not missing, f"Missing from __all__: {missing}"

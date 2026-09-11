@@ -202,9 +202,9 @@ def test_write_preamble_serialise_exception_raises() -> None:
             return True
 
     # write_preamble calls dest.write(preamble) — the OSError propagates through
-    # the try/except in the caller (encryption.py) as EncryptionError.
+    # the try/except in new_encrypting_stream as EncryptionError.
     from tests.test_encryption import FakeKeyProvider  # type: ignore[attr-defined]
-    from vault_envelope.encryption import new_encrypting_writer
+    from vault_envelope import new_encrypting_writer
     from vault_envelope.exceptions import EncryptionError
 
     with pytest.raises(EncryptionError, match="error committing header"):
