@@ -37,10 +37,12 @@ from vault_envelope.key_provider import KeyProvider, _to_transit_ciphertext
 logger = logging.getLogger(__name__)
 
 
-class EncryptingWriter:
+class EncryptingStream:
     """Context manager that encrypts writes and flushes the AEAD tag on close.
 
-    Do not instantiate directly — use new_encrypting_writer().
+    Do not instantiate directly — use new_encrypting_stream().
+
+    Go equivalent: io.WriteCloser returned by NewEncryptingWriter.
     """
 
     def __init__(self, tink_writer: io.IOBase) -> None:
@@ -53,7 +55,7 @@ class EncryptingWriter:
     def close(self) -> None:
         self._writer.close()
 
-    def __enter__(self) -> EncryptingWriter:
+    def __enter__(self) -> EncryptingStream:
         return self
 
     def __exit__(self, *_: object) -> None:
@@ -85,7 +87,7 @@ class _Sink(io.RawIOBase):
         pass  # keep dest open; tink must not close the caller's stream
 
 
-def new_encrypting_writer(
+def new_encrypting_stream(
     kp: KeyProvider | None,
     dest: BinaryIO | None,
     *,
@@ -93,8 +95,8 @@ def new_encrypting_writer(
     header: Header | None = None,
     length: int | None = None,
     omit_key_data: bool = False,
-) -> EncryptingWriter:
-    """Create a writer that encrypts all data and writes it to *dest*.
+) -> EncryptingStream:
+    """Create a stream that encrypts all data and writes it to *dest*.
 
     A preamble (MAGIC + proto Header) is written to *dest* before returning.
     The caller must call close() (or use as a context manager) to flush the
@@ -109,7 +111,7 @@ def new_encrypting_writer(
         omit_key_data: If True, scrub namespace/mount_path/key_name from header.
 
     Returns:
-        An EncryptingWriter context manager.
+        An EncryptingStream context manager.
 
     Raises:
         EncryptionError: for None kp, None dest, or AEAD setup failure.
@@ -138,7 +140,8 @@ def new_encrypting_writer(
     key_data.key_version = key_pair.key_version
 
     if omit_key_data:
-        # Clear identifying fields so the header reveals nothing about the key.
+        # Caller has requested to omit key data, scrub it.
+        # Go: keyData.MountPath = nil; keyData.KeyName = nil; keyData.Namespace = nil
         key_data.ClearField("mount_path")
         key_data.ClearField("key_name")
         key_data.ClearField("namespace")
@@ -152,35 +155,38 @@ def new_encrypting_writer(
     )
 
     # Write MAGIC + length-prefix + proto header to dest; capture preamble bytes.
+    # Go: dest.Write(buffer.Bytes())
     try:
         preamble = write_preamble(h, dest)
     except Exception as exc:
         raise EncryptionError(f"error committing header: {exc}") from exc
 
-    # Build the tink AEAD and hand back an encrypting writer.
+    # Build the tink AEAD.
+    # Go: setupAead(header, keyPair.DEK)
     try:
         sa = setup_aead(h, key_pair.dek)
     except Exception as exc:
         raise EncryptionError(f"error creating aead: {exc}") from exc
 
+    # Go: aad := append(buffer.Bytes(), opts.aad...)
     tink_aad = build_aad(preamble, aad)
     sink = _Sink(dest)
     tink_writer = sa.new_encrypting_stream(
         io.BufferedWriter(sink),
         tink_aad,
     )
-    logger.debug("new_encrypting_writer: key_version=%d", key_pair.key_version)
-    return EncryptingWriter(tink_writer)
+    logger.debug("new_encrypting_stream: key_version=%d", key_pair.key_version)
+    return EncryptingStream(tink_writer)
 
 
-def new_decrypting_reader(
+def new_decrypting_stream(
     kp: KeyProvider | None,
     src: BinaryIO | None,
     *,
     aad: bytes = b"",
     length: int | None = None,
 ) -> tuple[io.IOBase, Header]:
-    """Create a reader that decrypts the SDK stream from *src*.
+    """Create a stream that decrypts the SDK blob from *src*.
 
     Reads and parses the preamble first, then uses the EDK embedded in the
     header to recover the DEK via *kp*, and returns a tink decrypting stream.
@@ -194,8 +200,8 @@ def new_decrypting_reader(
     Returns:
         A tuple of (decrypting_stream, parsed_header).
         Read plaintext from the decrypting_stream; the header is available for
-        metadata inspection without needing a separate channel (cf. Go's
-        WithHeaderOutChan option).
+        metadata inspection without needing a separate channel
+        (cf. Go's WithHeaderOutChan option which sends the header to a channel).
 
     Raises:
         EncryptionError:  for None kp or None src.
@@ -254,6 +260,7 @@ def new_decrypting_reader(
         raise HeaderParseError(f"error unmarshalling header: {exc}") from exc
 
     # Decrypt the EDK using the key provider.
+    # Go: kp.DecryptDataKey(header.GetV1().KeyData.vaultString())
     edk_bytes = header.v1.key_data.edk
     edk_version = header.v1.key_data.key_version
     edk_str = _to_transit_ciphertext(edk_version, edk_bytes)
@@ -268,11 +275,12 @@ def new_decrypting_reader(
     except Exception as exc:
         raise DecryptionError(f"error creating aead: {exc}") from exc
 
+    # Go: aad := append(buffer.Bytes(), opts.aad...)
     tink_aad = build_aad(preamble_bytes, aad)
 
     # Pass tink only the ciphertext bytes (after the preamble).
     ciphertext_buf = io.BufferedReader(io.BytesIO(raw[preamble_end:]))
     r = sa.new_decrypting_stream(ciphertext_buf, tink_aad)
 
-    logger.debug("new_decrypting_reader: key_version=%d", edk_version)
+    logger.debug("new_decrypting_stream: key_version=%d", edk_version)
     return r, header

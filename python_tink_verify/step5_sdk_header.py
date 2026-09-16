@@ -15,9 +15,9 @@ import io
 import os
 import struct
 
+from vault_envelope import new_decrypting_reader, new_encrypting_writer
 from vault_envelope._constants import MAGIC
 from vault_envelope._proto.envelope_encryption_pb2 import KeyData
-from vault_envelope.encryption import new_decrypting_reader, new_encrypting_writer
 from vault_envelope.exceptions import DecryptionError
 from vault_envelope.key_provider import KeyPair, KeyProvider, ProviderConfig
 

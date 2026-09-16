@@ -72,11 +72,7 @@ jobs:
       - name: Step 8 — Multi-segment streaming
         run: python3.12 python_tink_verify/step8_multi_segment.py
 
-  # python-acceptance job intentionally omitted from this PR.
-  # It requires a Vault Enterprise Docker service container and a VAULT_LICENSE
-  # repository secret, which are not yet available in this environment.
-  # Will be re-added in a dedicated infrastructure PR once runner Docker access
-  # and the VAULT_LICENSE secret are confirmed to be in place.
-  # The acceptance test suite lives in tests/test_acceptance.py and can be run
-  # locally against a dev-mode Vault server with:
+  # python-acceptance job (Vault Enterprise service container) is added in the
+  # dedicated integration PR once VAULT_LICENSE secret and runner Docker access
+  # are confirmed. Run acceptance tests locally with:
   #   VAULT_ADDR=http://127.0.0.1:8200 VAULT_TOKEN=root pytest -m acceptance
