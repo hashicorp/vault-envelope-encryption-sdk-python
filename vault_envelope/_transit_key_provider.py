@@ -182,7 +182,7 @@ class TransitKeyProvider(KeyProvider):
 
         Go: transitKeyProvider.GetKeyData()
         """
-        namespace: str = self._client.namespace or ""
+        namespace: str = getattr(self._client, "namespace", "") or ""
 
         kd = KeyData(
             key_name=self._key_name,

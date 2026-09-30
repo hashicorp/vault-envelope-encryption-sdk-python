@@ -96,6 +96,7 @@ def transit_backend(vault_client):  # type: ignore[return]  # noqa: ANN001, ANN2
     vault_client.write(
         f"{backend}/keys/{TEST_KEY_NAME_DERIVED}",
         derived=True,
+        convergent_encryption=True,
     )
 
     yield backend

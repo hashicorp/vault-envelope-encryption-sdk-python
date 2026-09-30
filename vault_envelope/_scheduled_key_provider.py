@@ -266,7 +266,7 @@ class ScheduledKeyProvider(KeyProvider):
 
         Go: scheduledKeyProvider.GetKeyData()
         """
-        namespace: str = self._client.namespace or ""
+        namespace: str = getattr(self._client, "namespace", "") or ""
 
         return KeyData(
             key_name=self._key_name,
