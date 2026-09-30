@@ -81,16 +81,26 @@ def vault_client():  # type: ignore[return]  # noqa: ANN201
 
 @pytest.fixture
 def transit_backend(vault_client):  # type: ignore[return]  # noqa: ANN001, ANN201
-    """Mount a unique Transit backend, create test keys, yield the mount path.
+    """Provide a Transit backend mount path with test keys configured.
 
-    Tears down the mount after each test.
+    Attempts to dynamically mount an isolated transit engine `transit-{uuid}`.
+    If dynamic mounts are unsupported by the license or environment, falls back
+    to using an existing `transit` mount.
     """
-    backend = f"transit-{uuid.uuid4()}"
+    custom_mount = f"transit-{uuid.uuid4()}"
+    mounted_dynamically = False
 
-    vault_client.sys.enable_secrets_engine(
-        backend_type="transit",
-        path=backend,
-    )
+    try:
+        vault_client.sys.enable_secrets_engine(
+            backend_type="transit",
+            path=custom_mount,
+        )
+        backend = custom_mount
+        mounted_dynamically = True
+    except Exception:
+        # Fallback to default transit mount (e.g. pre-mounted `vault secrets enable transit`
+        # or when dynamic transit mounts are restricted by license)
+        backend = os.environ.get("VAULT_TRANSIT_MOUNT", "transit")
 
     vault_client.write(f"{backend}/keys/{TEST_KEY_NAME}")
     vault_client.write(
@@ -101,7 +111,8 @@ def transit_backend(vault_client):  # type: ignore[return]  # noqa: ANN001, ANN2
 
     yield backend
 
-    try:
-        vault_client.sys.disable_secrets_engine(path=backend)
-    except Exception:
-        pass  # best-effort cleanup
+    if mounted_dynamically:
+        try:
+            vault_client.sys.disable_secrets_engine(path=backend)
+        except Exception:
+            pass  # best-effort cleanup
