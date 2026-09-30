@@ -51,6 +51,19 @@ Each call to `GetKeyPair` uses the current time to determine which key to return
 This means that two calls to `GetKeyPair` that fall within the same interval will
 return the same key.
 
+#### Key Configuration in Vault
+When provisioning keys in Vault for use with `ScheduledKeyProvider`, key derivation must be enabled:
+
+- **Vault 1.x**:
+  ```bash
+  vault write transit/keys/<key-name> derived=true
+  ```
+
+- **Vault 2.0+**:
+  ```bash
+  vault write transit/keys/<key-name> derived=true convergent_encryption=true
+  ```
+
 #### Example
 ```go
 kp, err := NewScheduledKeyProvider(ProviderConfig{

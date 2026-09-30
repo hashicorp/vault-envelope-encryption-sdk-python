@@ -109,15 +109,24 @@ def transit_backend(vault_client):  # type: ignore[return]  # noqa: ANN001, ANN2
     # Setting convergent_encryption=True in Vault 1.x causes Vault to enforce mandatory per-request
     # context derivation on /derivedkeys/ operations, failing with "missing 'context'".
     # Mirrors Go SDK: key_provider_test.go: providerTestSetup()
-    health = vault_client.sys.read_health_status(method="GET")
-    server_version = ""
-    if isinstance(health, dict):
-        server_version = health.get("version", "")
-    elif hasattr(health, "json"):
+    try:
+        health_resp = vault_client.sys.read_health_status(method="GET")
+        if isinstance(health_resp, dict):
+            server_version = health_resp.get("version", "")
+        else:
+            server_version = getattr(health_resp, "json", lambda: {})().get(
+                "version", ""
+            )
+    except Exception:
+        server_version = ""
+
+    if not server_version:
         try:
-            server_version = health.json().get("version", "")
+            # Fallback direct lookup via adapter
+            health_raw = vault_client.adapter.get("/v1/sys/health").json()
+            server_version = health_raw.get("version", "")
         except Exception:
-            pass
+            server_version = ""
 
     if server_version.startswith("2."):
         vault_client.write(
