@@ -95,7 +95,6 @@ def test_encrypt_decrypt_scheduled_key_provider(vault_client, transit_backend) -
             days_future=1,
             daily_key_interval=datetime.timedelta(hours=24),
             cache_size=1,
-            context=b"test-context",
         )
     )
 
