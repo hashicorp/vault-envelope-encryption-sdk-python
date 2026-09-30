@@ -81,20 +81,6 @@ jobs:
         image:
           - "vault-enterprise:1.21.0-ent"
           - "vault-enterprise:latest"
-    services:
-      vault:
-        image: hashicorp/${{ matrix.image }}
-        env:
-          VAULT_DEV_ROOT_TOKEN_ID: root
-          VAULT_DEV_NO_KV: "true"
-          VAULT_LICENSE: ${{ secrets.VAULT_LICENSE }}
-        options: >-
-          --health-cmd "VAULT_ADDR=http://127.0.0.1:8200 vault status"
-          --health-interval 1s
-          --health-timeout 5s
-          --health-retries 5
-        ports:
-          - 8200:8200
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -109,9 +95,40 @@ jobs:
           python -m pip install --upgrade pip
           make dev-install
 
+      - name: Start Vault Enterprise Container
+        env:
+          VAULT_LICENSE: ${{ secrets.VAULT_LICENSE }}
+        run: |
+          docker run -d \
+            --name vault \
+            -p 8200:8200 \
+            -e VAULT_DEV_ROOT_TOKEN_ID=root \
+            -e VAULT_DEV_LISTEN_ADDRESS=0.0.0.0:8200 \
+            -e VAULT_LICENSE="${VAULT_LICENSE}" \
+            hashicorp/${{ matrix.image }} \
+            server -dev -dev-no-kv -dev-root-token-id=root -dev-listen-address=0.0.0.0:8200
+
+          echo "Waiting for Vault Enterprise server to be ready..."
+          for i in {1..30}; do
+            if curl -s http://127.0.0.1:8200/v1/sys/health | grep -q '"initialized":true'; then
+              echo "Vault Enterprise is ready and initialized!"
+              break
+            fi
+            echo "Waiting for Vault... ($i/30)"
+            sleep 1
+          done
+
+          # Verify status
+          docker logs vault || true
+
       - name: Acceptance Tests
         env:
           VAULT_TOKEN: "root"
-          VAULT_ADDR: "http://localhost:8200"
+          VAULT_ADDR: "http://127.0.0.1:8200"
         run: |
           make test-acceptance
+
+      - name: Dump Vault logs on failure
+        if: failure()
+        run: |
+          docker logs vault || true
