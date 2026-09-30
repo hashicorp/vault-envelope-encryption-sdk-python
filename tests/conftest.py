@@ -103,11 +103,33 @@ def transit_backend(vault_client):  # type: ignore[return]  # noqa: ANN001, ANN2
         backend = os.environ.get("VAULT_TRANSIT_MOUNT", "transit")
 
     vault_client.write(f"{backend}/keys/{TEST_KEY_NAME}")
-    vault_client.write(
-        f"{backend}/keys/{TEST_KEY_NAME_DERIVED}",
-        derived=True,
-        convergent_encryption=True,
-    )
+
+    # In Vault 2.0+, /derivedkeys/ requires convergent_encryption=True.
+    # In Vault 1.x (such as vault-enterprise:1.21.0-ent), keys for /derivedkeys/ must only have derived=True.
+    # Setting convergent_encryption=True in Vault 1.x causes Vault to enforce mandatory per-request
+    # context derivation on /derivedkeys/ operations, failing with "missing 'context'".
+    # Mirrors Go SDK: key_provider_test.go: providerTestSetup()
+    health = vault_client.sys.read_health_status(method="GET")
+    server_version = ""
+    if isinstance(health, dict):
+        server_version = health.get("version", "")
+    elif hasattr(health, "json"):
+        try:
+            server_version = health.json().get("version", "")
+        except Exception:
+            pass
+
+    if server_version.startswith("2."):
+        vault_client.write(
+            f"{backend}/keys/{TEST_KEY_NAME_DERIVED}",
+            derived=True,
+            convergent_encryption=True,
+        )
+    else:
+        vault_client.write(
+            f"{backend}/keys/{TEST_KEY_NAME_DERIVED}",
+            derived=True,
+        )
 
     yield backend
 
