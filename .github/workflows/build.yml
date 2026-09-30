@@ -79,14 +79,15 @@ jobs:
       fail-fast: false
       matrix:
         image:
-          - "vault:1.18.0"
-          - "vault:latest"
+          - "vault-enterprise:1.21.0-ent"
+          - "vault-enterprise:latest"
     services:
       vault:
         image: hashicorp/${{ matrix.image }}
         env:
           VAULT_DEV_ROOT_TOKEN_ID: root
           VAULT_DEV_NO_KV: "true"
+          VAULT_LICENSE: ${{ secrets.VAULT_LICENSE }}
         options: >-
           --health-cmd "VAULT_ADDR=http://127.0.0.1:8200 vault status"
           --health-interval 1s
