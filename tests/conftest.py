@@ -109,22 +109,36 @@ def transit_backend(vault_client):  # type: ignore[return]  # noqa: ANN001, ANN2
     # Setting convergent_encryption=True in Vault 1.x causes Vault to enforce mandatory per-request
     # context derivation on /derivedkeys/ operations, failing with "missing 'context'".
     # Mirrors Go SDK: key_provider_test.go: providerTestSetup()
+    # In Vault 2.0+, /derivedkeys/ requires the KEK to be convergent+derived.
+    # In Vault 1.x (such as vault-enterprise:1.21.0-ent), derivedKeyData is nil (or empty).
+    # Writing with derived=True or convergent_encryption=True in Vault 1.x forces
+    # mandatory per-request context derivation on /derivedkeys/ operations.
+    # Mirrors Go SDK exactly: key_provider_test.go: providerTestSetup() lines 290-304:
+    #   derivedKeyRequiresConvergent := strings.HasPrefix(health.Version, "2.")
+    #   var derivedKeyData map[string]any
+    #   if derivedKeyRequiresConvergent {
+    #       derivedKeyData = map[string]any{
+    #           "derived": "true",
+    #           "convergent_encryption": "true",
+    #       }
+    #   }
+    #   client.Logical().Write(fmt.Sprintf("%s/keys/%s", backend, testKeyNameDerived), derivedKeyData)
+    server_version = ""
     try:
         health_resp = vault_client.sys.read_health_status(method="GET")
         if isinstance(health_resp, dict):
-            server_version = health_resp.get("version", "")
+            server_version = str(health_resp.get("version", ""))
         else:
-            server_version = getattr(health_resp, "json", lambda: {})().get(
-                "version", ""
+            server_version = str(
+                getattr(health_resp, "json", lambda: {})().get("version", "")
             )
     except Exception:
         server_version = ""
 
     if not server_version:
         try:
-            # Fallback direct lookup via adapter
             health_raw = vault_client.adapter.get("/v1/sys/health").json()
-            server_version = health_raw.get("version", "")
+            server_version = str(health_raw.get("version", ""))
         except Exception:
             server_version = ""
 
@@ -135,10 +149,8 @@ def transit_backend(vault_client):  # type: ignore[return]  # noqa: ANN001, ANN2
             convergent_encryption=True,
         )
     else:
-        vault_client.write(
-            f"{backend}/keys/{TEST_KEY_NAME_DERIVED}",
-            derived=True,
-        )
+        # On Vault 1.x, create without derived/convergent payload (nil in Go)
+        vault_client.write(f"{backend}/keys/{TEST_KEY_NAME_DERIVED}")
 
     yield backend
 
