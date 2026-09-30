@@ -28,7 +28,7 @@ import datetime
 
 import pytest
 
-from tests.conftest import TEST_KEY_NAME
+from tests.conftest import TEST_KEY_NAME, TEST_KEY_NAME_DERIVED
 from vault_envelope._scheduled_key_provider import ScheduledKeyProvider
 from vault_envelope._transit_key_provider import TransitKeyProvider
 from vault_envelope.exceptions import KeyProviderError
@@ -269,12 +269,13 @@ def test_new_scheduled_key_provider_key_counts(
     provider = ScheduledKeyProvider(
         ProviderConfig(
             client=vault_client,
-            key_name=TEST_KEY_NAME,
+            key_name=TEST_KEY_NAME_DERIVED,
             backend=transit_backend,
             days_past=days_past,
             days_future=days_future,
             daily_key_interval=interval,
             cache_size=1,
+            context=b"test-context",
         )
     )
     assert provider._key_count() == expected_keys
@@ -313,9 +314,10 @@ def test_get_key_pair_scheduled(
     provider = ScheduledKeyProvider(
         ProviderConfig(
             client=vault_client,
-            key_name=TEST_KEY_NAME,
+            key_name=TEST_KEY_NAME_DERIVED,
             backend=transit_backend,
             daily_key_interval=interval,
+            context=b"test-context",
         )
     )
     kp = provider.get_key_pair()
@@ -332,10 +334,11 @@ def test_decrypt_key_pair_scheduled_from_edk_map(vault_client, transit_backend) 
     provider = ScheduledKeyProvider(
         ProviderConfig(
             client=vault_client,
-            key_name=TEST_KEY_NAME,
+            key_name=TEST_KEY_NAME_DERIVED,
             backend=transit_backend,
             daily_key_interval=datetime.timedelta(hours=24),
             cache_size=1,
+            context=b"test-context",
         )
     )
     kp = provider.get_key_pair()
@@ -354,10 +357,11 @@ def test_decrypt_key_pair_scheduled_cache_fallback(
     provider = ScheduledKeyProvider(
         ProviderConfig(
             client=vault_client,
-            key_name=TEST_KEY_NAME,
+            key_name=TEST_KEY_NAME_DERIVED,
             backend=transit_backend,
             daily_key_interval=datetime.timedelta(hours=24),
             cache_size=1,
+            context=b"test-context",
         )
     )
     kp = provider.get_key_pair()
@@ -383,9 +387,10 @@ def test_decrypt_key_pair_scheduled_invalid_ciphertext(
     provider = ScheduledKeyProvider(
         ProviderConfig(
             client=vault_client,
-            key_name=TEST_KEY_NAME,
+            key_name=TEST_KEY_NAME_DERIVED,
             backend=transit_backend,
             daily_key_interval=datetime.timedelta(hours=24),
+            context=b"test-context",
         )
     )
     with pytest.raises(KeyProviderError):
