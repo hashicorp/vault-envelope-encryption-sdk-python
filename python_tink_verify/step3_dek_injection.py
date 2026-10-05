@@ -1,5 +1,5 @@
 #!/usr/bin/env python3.12
-# Copyright IBM Corp. 2025, 2026
+# Copyright IBM Corp. 2026
 # SPDX-License-Identifier: MPL-2.0
 """Step 3 — Raw DEK injection.
 

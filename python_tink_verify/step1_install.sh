@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Copyright IBM Corp. 2026
+
 # Step 1 — Install the Python SDK (with tink) and verify imports.
 # Run from the python SDK root directory.
 set -euo pipefail
