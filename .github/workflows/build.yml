@@ -91,7 +91,8 @@ jobs:
           --health-cmd "VAULT_ADDR=http://127.0.0.1:8200 vault status"
           --health-interval 1s
           --health-timeout 5s
-          --health-retries 5
+          --health-start-period 10s
+          --health-retries 20
         ports:
           - 8200:8200
 
