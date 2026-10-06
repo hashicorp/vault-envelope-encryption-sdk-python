@@ -52,14 +52,14 @@ This means that two calls to `GetKeyPair` that fall within the same interval wil
 return the same key.
 
 #### Key Configuration in Vault
-When provisioning keys in Vault for use with `ScheduledKeyProvider`, key derivation must be enabled:
+When provisioning keys in Vault for use with `ScheduledKeyProvider`:
 
-- **Vault 1.x**:
+- **Vault 1.x**: Standard transit key (no additional flags needed):
   ```bash
-  vault write transit/keys/<key-name> derived=true
+  vault write transit/keys/<key-name>
   ```
 
-- **Vault 2.0+**:
+- **Vault 2.0+**: Key derivation with convergent encryption enabled:
   ```bash
   vault write transit/keys/<key-name> derived=true convergent_encryption=true
   ```

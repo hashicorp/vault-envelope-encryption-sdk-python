@@ -104,21 +104,13 @@ def transit_backend(vault_client):  # type: ignore[return]  # noqa: ANN001, ANN2
 
     vault_client.write(f"{backend}/keys/{TEST_KEY_NAME}")
 
-    # In Vault 2.0+, /derivedkeys/ requires convergent_encryption=True.
-    # In Vault 1.x (such as vault-enterprise:1.21.0-ent), keys for /derivedkeys/ must only have derived=True.
-    # Setting convergent_encryption=True in Vault 1.x causes Vault to enforce mandatory per-request
-    # context derivation on /derivedkeys/ operations, failing with "missing 'context'".
-    # Mirrors Go SDK: key_provider_test.go: providerTestSetup()
-    # In Vault 2.0+, /derivedkeys/ requires the KEK to be convergent+derived.
-    # In Vault 1.x (such as vault-enterprise:1.21.0-ent), derivedKeyData is nil (or empty).
-    # Writing with derived=True or convergent_encryption=True in Vault 1.x forces
-    # mandatory per-request context derivation on /derivedkeys/ operations.
     # Mirrors Go SDK exactly: key_provider_test.go: providerTestSetup() lines 290-304:
+    #   health, err := client.Sys().Health()
     #   derivedKeyRequiresConvergent := strings.HasPrefix(health.Version, "2.")
     #   var derivedKeyData map[string]any
     #   if derivedKeyRequiresConvergent {
     #       derivedKeyData = map[string]any{
-    #           "derived": "true",
+    #           "derived":               "true",
     #           "convergent_encryption": "true",
     #       }
     #   }
@@ -149,7 +141,7 @@ def transit_backend(vault_client):  # type: ignore[return]  # noqa: ANN001, ANN2
             convergent_encryption=True,
         )
     else:
-        # On Vault 1.x, create without derived/convergent payload (nil in Go)
+        # On Vault 1.x (such as vault-enterprise:1.21.0-ent), write nil/empty data matching Go
         vault_client.write(f"{backend}/keys/{TEST_KEY_NAME_DERIVED}")
 
     yield backend

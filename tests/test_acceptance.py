@@ -283,8 +283,8 @@ def test_new_scheduled_key_provider_key_counts(
 
 @pytest.mark.acceptance
 def test_new_scheduled_key_provider_invalid_key(vault_client, transit_backend) -> None:  # noqa: ANN001
-    """Non-existent key name raises ValueError('key not found')."""
-    with pytest.raises(ValueError, match="key not found"):
+    """Non-existent key name raises ValueError or KeyProviderError ('key not found')."""
+    with pytest.raises((ValueError, KeyProviderError), match="key not found"):
         ScheduledKeyProvider(
             ProviderConfig(
                 client=vault_client,

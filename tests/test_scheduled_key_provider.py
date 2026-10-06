@@ -507,6 +507,37 @@ def test_fetch_keys_bad_b64_dek_raises() -> None:
         _make_provider(client)
 
 
+def test_fetch_keys_negative_key_index_raises() -> None:
+    """A negative key index in the response data raises KeyProviderError."""
+    client = _make_client(keys_per_day=4)
+    client.write.return_value = {
+        "data": {
+            "-1": {
+                "ciphertext": _to_transit_ciphertext(1, b"\x01\x02"),
+                "plaintext": "AAAA",
+            }
+        }
+    }
+    with pytest.raises(KeyProviderError, match="out of range"):
+        _make_provider(client, interval=datetime.timedelta(hours=6))
+
+
+def test_fetch_keys_partial_response_key_count() -> None:
+    """_key_count only counts initialized keys if Vault returns a partial set."""
+    client = _make_client(keys_per_day=4)
+    # Only return slot 0 out of 4 expected slots
+    client.write.return_value = {
+        "data": {
+            "0": {
+                "ciphertext": _to_transit_ciphertext(1, b"\x01\x02"),
+                "plaintext": "AAAA",
+            }
+        }
+    }
+    provider = _make_provider(client, interval=datetime.timedelta(hours=6))
+    assert provider._key_count() == 1
+
+
 def test_fetch_keys_with_context_sends_context() -> None:
     """Context bytes are base64-encoded and forwarded to the write call."""
     import base64 as _b64
@@ -539,6 +570,17 @@ def test_get_key_pair_index_out_of_range_raises() -> None:
     provider._keys[today] = []
 
     with pytest.raises(KeyProviderError, match="out of range"):
+        provider.get_key_pair()
+
+
+def test_get_key_pair_uninitialized_slot_raises() -> None:
+    """Calling get_key_pair for an unpopulated slot raises KeyProviderError."""
+    client = _make_client(keys_per_day=24)
+    # Return empty data dict so slots are all None
+    client.write.return_value = {"data": {}}
+    provider = _make_provider(client, interval=datetime.timedelta(hours=1))
+
+    with pytest.raises(KeyProviderError, match="key not initialized for slot"):
         provider.get_key_pair()
 
 

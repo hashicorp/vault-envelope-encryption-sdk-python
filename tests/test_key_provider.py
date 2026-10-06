@@ -143,6 +143,11 @@ def test_parse_edk_wrong_segment_count_raises() -> None:
         _parse_edk_ciphertext("vault:v1")
 
 
+def test_parse_edk_negative_version_raises() -> None:
+    with pytest.raises(KeyProviderError, match="invalid edk version"):
+        _parse_edk_ciphertext("vault:v-1:dGVzdA==")
+
+
 # ── _to_transit_ciphertext ────────────────────────────────────────────────────
 
 
@@ -159,6 +164,16 @@ def test_round_trip_parse_and_encode() -> None:
     version, decoded = _parse_edk_ciphertext(encoded)
     assert version == 5
     assert decoded == raw
+
+
+def test_to_transit_ciphertext_negative_version_raises() -> None:
+    with pytest.raises(KeyProviderError, match="invalid version"):
+        _to_transit_ciphertext(-1, b"raw_bytes")
+
+
+def test_to_transit_ciphertext_empty_ciphertext_raises() -> None:
+    with pytest.raises(KeyProviderError, match="ciphertext cannot be blank"):
+        _to_transit_ciphertext(1, b"")
 
 
 # ── _decrypt_key ──────────────────────────────────────────────────────────────
