@@ -75,7 +75,7 @@ class ScheduledKeyProvider(KeyProvider):
         )
 
         # keys: date-string → list of KeyPair, one slot per interval per day.
-        self._keys: dict[str, list[KeyPair]] = {}
+        self._keys: dict[str, list[KeyPair | None]] = {}
         # edk_map: EDK ciphertext string → KeyPair for O(1) in-window lookup.
         self._edk_map: dict[str, KeyPair] = {}
 
@@ -155,13 +155,19 @@ class ScheduledKeyProvider(KeyProvider):
         resp_data: dict[str, Any] = resp.get("data", {})
 
         # Initialise slot list; Go: make([]*KeyPair, keysPerDay)
-        slots: list[KeyPair] = [KeyPair(0, b"", b"")] * keys_per_day
+        slots: list[KeyPair | None] = [None] * keys_per_day
 
         for k, v in resp_data.items():
             try:
                 key_index = int(k)
             except ValueError:
                 continue  # skip non-integer keys (e.g. Vault metadata)
+
+            if key_index < 0 or key_index >= keys_per_day:
+                raise KeyProviderError(
+                    f"Vault returned key_index {key_index} which is out of range "
+                    f"for keys_per_day={keys_per_day}"
+                )
 
             if not isinstance(v, dict):
                 raise KeyProviderError(
@@ -184,13 +190,7 @@ class ScheduledKeyProvider(KeyProvider):
                 raise KeyProviderError(f"error base64 decoding dek: {exc}") from exc
 
             kp = KeyPair(key_version=version, edk=edk_bytes, dek=dek_bytes)
-            try:
-                slots[key_index] = kp
-            except IndexError:
-                raise KeyProviderError(
-                    f"Vault returned key_index {key_index} which is out of range "
-                    f"for keys_per_day={keys_per_day}"
-                ) from None
+            slots[key_index] = kp
             self._edk_map[edk_str] = kp
 
         self._keys[date_str] = slots
@@ -217,10 +217,14 @@ class ScheduledKeyProvider(KeyProvider):
         elapsed = now - midnight
         key_index = int(elapsed / self._interval)
 
-        if key_index >= len(today_keys):
+        if key_index < 0 or key_index >= len(today_keys):
             raise KeyProviderError(f"key index {key_index} out of range")
 
-        return today_keys[key_index]
+        kp = today_keys[key_index]
+        if kp is None:
+            raise KeyProviderError(f"key not initialized for slot {key_index}")
+
+        return kp
 
     def decrypt_data_key(self, edk: str) -> bytes:
         """Decrypt *edk* and return the plaintext DEK.
@@ -266,7 +270,7 @@ class ScheduledKeyProvider(KeyProvider):
 
         Go: scheduledKeyProvider.GetKeyData()
         """
-        namespace: str = self._client.namespace or ""
+        namespace: str = getattr(self._client, "namespace", "") or ""
 
         return KeyData(
             key_name=self._key_name,
@@ -283,4 +287,4 @@ class ScheduledKeyProvider(KeyProvider):
         Used only in tests to verify key-window arithmetic.
         Go: scheduledKeyProvider.keyCount()
         """
-        return sum(len(v) for v in self._keys.values())
+        return sum(sum(1 for kp in v if kp is not None) for v in self._keys.values())

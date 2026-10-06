@@ -13,10 +13,10 @@ jobs:
         python-version: ["3.12"]
 
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/checkout@1af3b93b6815bc44a9784bd300feb67ff0d1eeb3 # v6.0.0
 
       - name: Set up Python ${{ matrix.python-version }}
-        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v5.1.0
         with:
           python-version: ${{ matrix.python-version }}
 
@@ -36,15 +36,15 @@ jobs:
         working-directory: ${{ github.workspace }}
 
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/checkout@1af3b93b6815bc44a9784bd300feb67ff0d1eeb3 # v6.0.0
 
       - name: Set up Go
-        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+        uses: actions/setup-go@4dc6199c7b1a012772edbd06daecab0f50c9053c # v6.1.0
         with:
-          go-version: "1.24.x"
+          go-version: "1.25.x"
 
       - name: Set up Python 3.12
-        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v5.1.0
         with:
           python-version: "3.12"
 
@@ -72,7 +72,51 @@ jobs:
       - name: Step 8 — Multi-segment streaming
         run: python3.12 python_tink_verify/step8_multi_segment.py
 
-  # python-acceptance job (Vault Enterprise service container) is added in the
-  # dedicated integration PR once VAULT_LICENSE secret and runner Docker access
-  # are confirmed. Run acceptance tests locally with:
-  #   VAULT_ADDR=http://127.0.0.1:8200 VAULT_TOKEN=root pytest -m acceptance
+  acceptance:
+    name: vault_image:${{ matrix.image }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        image:
+          - "vault-enterprise:1.21.0-ent"
+          - "vault-enterprise:latest"
+    services:
+      vault:
+        image: hashicorp/${{ matrix.image }}
+        env:
+          VAULT_DEV_ROOT_TOKEN_ID: root
+          VAULT_LICENSE: ${{ secrets.VAULT_LICENSE }}
+        options: >-
+          --health-cmd "VAULT_ADDR=http://127.0.0.1:8200 vault status"
+          --health-interval 1s
+          --health-timeout 5s
+          --health-start-period 10s
+          --health-retries 20
+        ports:
+          - 8200:8200
+
+    steps:
+      - uses: actions/checkout@1af3b93b6815bc44a9784bd300feb67ff0d1eeb3 # v6.0.0
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v5.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          make dev-install
+
+      - name: Acceptance Tests
+        env:
+          VAULT_TOKEN: "root"
+          VAULT_ADDR: "http://127.0.0.1:8200"
+        run: |
+          make test-acceptance
+
+      - name: Dump Vault logs on failure
+        if: failure()
+        run: |
+          docker logs vault || true

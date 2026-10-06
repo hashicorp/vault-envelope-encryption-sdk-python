@@ -149,6 +149,9 @@ def _parse_edk_ciphertext(edk: str) -> tuple[int, bytes]:
     except ValueError as exc:
         raise KeyProviderError(f"failed to parse version from EDK: {exc}") from exc
 
+    if version < 0:
+        raise KeyProviderError(f"invalid edk version: {version}")
+
     try:
         ciphertext = base64.b64decode(parts[2], validate=True)
     except Exception as exc:
@@ -162,6 +165,10 @@ def _to_transit_ciphertext(version: int, ciphertext: bytes) -> str:
 
     Go: fmt.Sprintf("vault:v%d:%s", version, base64.StdEncoding.EncodeToString(ciphertext))
     """
+    if version < 0:
+        raise KeyProviderError(f"invalid version: {version}")
+    if not ciphertext:
+        raise KeyProviderError("ciphertext cannot be blank")
     return f"vault:v{version}:{base64.b64encode(ciphertext).decode()}"
 
 

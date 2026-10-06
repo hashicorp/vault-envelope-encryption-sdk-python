@@ -81,26 +81,73 @@ def vault_client():  # type: ignore[return]  # noqa: ANN201
 
 @pytest.fixture
 def transit_backend(vault_client):  # type: ignore[return]  # noqa: ANN001, ANN201
-    """Mount a unique Transit backend, create test keys, yield the mount path.
+    """Provide a Transit backend mount path with test keys configured.
 
-    Tears down the mount after each test.
+    Attempts to dynamically mount an isolated transit engine `transit-{uuid}`.
+    If dynamic mounts are unsupported by the license or environment, falls back
+    to using an existing `transit` mount.
     """
-    backend = f"transit-{uuid.uuid4()}"
+    custom_mount = f"transit-{uuid.uuid4()}"
+    mounted_dynamically = False
 
-    vault_client.sys.enable_secrets_engine(
-        backend_type="transit",
-        path=backend,
-    )
+    try:
+        vault_client.sys.enable_secrets_engine(
+            backend_type="transit",
+            path=custom_mount,
+        )
+        backend = custom_mount
+        mounted_dynamically = True
+    except Exception:
+        # Fallback to default transit mount (e.g. pre-mounted `vault secrets enable transit`
+        # or when dynamic transit mounts are restricted by license)
+        backend = os.environ.get("VAULT_TRANSIT_MOUNT", "transit")
 
     vault_client.write(f"{backend}/keys/{TEST_KEY_NAME}")
-    vault_client.write(
-        f"{backend}/keys/{TEST_KEY_NAME_DERIVED}",
-        derived=True,
-    )
+
+    # Mirrors Go SDK exactly: key_provider_test.go: providerTestSetup() lines 290-304:
+    #   health, err := client.Sys().Health()
+    #   derivedKeyRequiresConvergent := strings.HasPrefix(health.Version, "2.")
+    #   var derivedKeyData map[string]any
+    #   if derivedKeyRequiresConvergent {
+    #       derivedKeyData = map[string]any{
+    #           "derived":               "true",
+    #           "convergent_encryption": "true",
+    #       }
+    #   }
+    #   client.Logical().Write(fmt.Sprintf("%s/keys/%s", backend, testKeyNameDerived), derivedKeyData)
+    server_version = ""
+    try:
+        health_resp = vault_client.sys.read_health_status(method="GET")
+        if isinstance(health_resp, dict):
+            server_version = str(health_resp.get("version", ""))
+        else:
+            server_version = str(
+                getattr(health_resp, "json", lambda: {})().get("version", "")
+            )
+    except Exception:
+        server_version = ""
+
+    if not server_version:
+        try:
+            health_raw = vault_client.adapter.get("/v1/sys/health").json()
+            server_version = str(health_raw.get("version", ""))
+        except Exception:
+            server_version = ""
+
+    if server_version.startswith("2."):
+        vault_client.write(
+            f"{backend}/keys/{TEST_KEY_NAME_DERIVED}",
+            derived=True,
+            convergent_encryption=True,
+        )
+    else:
+        # On Vault 1.x (such as vault-enterprise:1.21.0-ent), write nil/empty data matching Go
+        vault_client.write(f"{backend}/keys/{TEST_KEY_NAME_DERIVED}")
 
     yield backend
 
-    try:
-        vault_client.sys.disable_secrets_engine(path=backend)
-    except Exception:
-        pass  # best-effort cleanup
+    if mounted_dynamically:
+        try:
+            vault_client.sys.disable_secrets_engine(path=backend)
+        except Exception:
+            pass  # best-effort cleanup

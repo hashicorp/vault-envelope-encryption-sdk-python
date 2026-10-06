@@ -20,6 +20,7 @@ help:
 	@echo "  check            Run format check + lint + type check"
 	@echo "  type-check       Run type checking"
 	@echo "  test             Run unit tests"
+	@echo "  test-acceptance  Run acceptance tests against live Vault"
 	@echo "  clean            Clean build artifacts and cache"
 	@echo "  all              Run clean + dev-install + fmt + lint + test"
 
@@ -64,6 +65,9 @@ type-check:
 
 test:
 	$(VENV_PYTHON) -m pytest -v -m "not acceptance"
+
+test-acceptance:
+	$(VENV_PYTHON) -m pytest -v -m acceptance
 
 clean:
 	find . -type f -name "*.pyc" -delete
