@@ -75,7 +75,6 @@ jobs:
   acceptance:
     name: vault_image:${{ matrix.image }}
     runs-on: ubuntu-latest
-    if: ${{ secrets.VAULT_LICENSE != '' }}
     strategy:
       fail-fast: false
       matrix:
