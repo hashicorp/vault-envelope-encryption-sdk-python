@@ -75,6 +75,7 @@ jobs:
   acceptance:
     name: vault_image:${{ matrix.image }}
     runs-on: ubuntu-latest
+    if: github.actor != 'dependabot[bot]'
     strategy:
       fail-fast: false
       matrix:
