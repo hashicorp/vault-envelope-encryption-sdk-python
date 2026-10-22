@@ -136,3 +136,5 @@ protos.bin
 # Bob files
 .bob/
 _context/
+# Working plan files (internal; not part of the PR)
+*-plan.md
