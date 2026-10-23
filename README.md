@@ -1,7 +1,6 @@
 # Vault Envelope Encryption SDK for Python
 
 [![Build](https://github.com/hashicorp/vault-envelope-encryption-sdk-python/actions/workflows/build.yml/badge.svg)](https://github.com/hashicorp/vault-envelope-encryption-sdk-python/actions/workflows/build.yml)
-[![codecov](https://codecov.io/gh/hashicorp/vault-envelope-encryption-sdk-python/branch/main/graph/badge.svg)](https://codecov.io/gh/hashicorp/vault-envelope-encryption-sdk-python)
 
 Python SDK for using Vault Transit keys for large file encryption. Blobs
 produced by this SDK are byte-compatible with the

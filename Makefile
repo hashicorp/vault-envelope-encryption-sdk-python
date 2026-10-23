@@ -67,7 +67,7 @@ test:
 	$(VENV_PYTHON) -m pytest -v -m "not acceptance"
 
 coverage:
-	$(VENV_PYTHON) -m pytest -v -m "not acceptance" --cov=vault_envelope --cov-fail-under=90 --cov-report=xml --cov-report=term
+	$(VENV_PYTHON) -m pytest -v -m "not acceptance" --cov=vault_envelope --cov-fail-under=90 --cov-report=xml --cov-report=term-missing
 
 wheel:
 	$(VENV_PYTHON) -m build
