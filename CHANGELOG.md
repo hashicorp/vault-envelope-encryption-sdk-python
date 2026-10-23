@@ -37,4 +37,4 @@ _(nothing yet)_
 - Byte-compatible with the Go SDK — blobs encrypted by either SDK can be
   decrypted by the other.
 - Full type annotations; passes `mypy --strict`.
-- Python 3.10, 3.11, 3.12, and 3.13 supported.
+- Python 3.12 and 3.13 supported.
