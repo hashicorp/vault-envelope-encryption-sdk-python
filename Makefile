@@ -1,4 +1,4 @@
-.PHONY: help fmt fmt-check lint check test install dev-install acceptance-install type-check clean all venv activate
+.PHONY: help fmt fmt-check lint check test coverage wheel install dev-install acceptance-install type-check clean all venv activate
 
 PYTHON := python3.12
 SRC_DIR := vault_envelope
@@ -65,6 +65,14 @@ type-check:
 
 test:
 	$(VENV_PYTHON) -m pytest -v -m "not acceptance"
+
+coverage:
+	$(VENV_PYTHON) -m pytest -v -m "not acceptance" --cov=vault_envelope --cov-fail-under=90 --cov-report=xml --cov-report=term
+
+wheel:
+	$(VENV_PYTHON) -m build
+	$(VENV_PYTHON) -m pip install --force-reinstall dist/*.whl
+	$(VENV_PYTHON) -c "import vault_envelope; print('wheel smoke test passed')"
 
 test-acceptance:
 	$(VENV_PYTHON) -m pytest -v -m acceptance

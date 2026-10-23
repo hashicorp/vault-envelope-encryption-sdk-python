@@ -2,7 +2,9 @@ name: build
 
 on:
   push:
-    branches: [main]
+    branches:
+      - main
+      - 'release/**'
   pull_request:
 
 jobs:
@@ -28,6 +30,22 @@ jobs:
       - name: Run tests
         run: |
           make test
+
+      - name: Coverage gate
+        run: |
+          make coverage
+
+      - name: Upload coverage to Codecov
+        uses: codecov/codecov-action@13ce06bfc6bbe3ecf90edbbf1bc32fe5978ca1d0 # v5.3.1
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          files: ./coverage.xml
+          flags: unittests
+          fail_ci_if_error: true
+
+      - name: Build wheel and smoke test
+        run: |
+          make wheel
 
   python-tink-verify:
     runs-on: ubuntu-latest
