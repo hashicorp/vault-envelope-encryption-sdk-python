@@ -37,35 +37,36 @@ jobs:
 
       - name: Coverage summary
         run: |
-          python3 - <<'EOF'
-          import xml.etree.ElementTree as ET, os
+          cat > /tmp/coverage_summary.py << 'PYEOF'
+import xml.etree.ElementTree as ET, os
 
-          tree = ET.parse("coverage.xml")
-          root = tree.getroot()
-          total_rate = float(root.attrib["line-rate"]) * 100
+tree = ET.parse("coverage.xml")
+root = tree.getroot()
+total_rate = float(root.attrib["line-rate"]) * 100
 
-          lines = []
-          lines.append("### Coverage Report\n")
-          lines.append(f"**Total line coverage: {total_rate:.1f}%** (gate: 90%)\n")
-          lines.append("")
-          lines.append("| File | Stmts | Miss | Cover |")
-          lines.append("|------|------:|-----:|------:|")
+lines = []
+lines.append("### Coverage Report\n")
+lines.append(f"**Total line coverage: {total_rate:.1f}%** (gate: 90%)\n")
+lines.append("")
+lines.append("| File | Stmts | Miss | Cover |")
+lines.append("|------|------:|-----:|------:|")
 
-          for pkg in root.iter("package"):
-              for cls in pkg.iter("class"):
-                  filename = cls.attrib.get("filename", "")
-                  stmts = sum(1 for l in cls.iter("line"))
-                  misses = sum(1 for l in cls.iter("line") if l.attrib.get("hits","0") == "0")
-                  rate = (1 - misses / stmts) * 100 if stmts else 100
-                  lines.append(f"| `{filename}` | {stmts} | {misses} | {rate:.0f}% |")
+for pkg in root.iter("package"):
+    for cls in pkg.iter("class"):
+        filename = cls.attrib.get("filename", "")
+        stmts = sum(1 for l in cls.iter("line"))
+        misses = sum(1 for l in cls.iter("line") if l.attrib.get("hits", "0") == "0")
+        rate = (1 - misses / stmts) * 100 if stmts else 100
+        lines.append(f"| \`{filename}\` | {stmts} | {misses} | {rate:.0f}% |")
 
-          summary = os.environ.get("GITHUB_STEP_SUMMARY")
-          if summary:
-              with open(summary, "a") as f:
-                  f.write("\n".join(lines) + "\n")
-          else:
-              print("\n".join(lines))
-          EOF
+summary = os.environ.get("GITHUB_STEP_SUMMARY")
+if summary:
+    with open(summary, "a") as f:
+        f.write("\n".join(lines) + "\n")
+else:
+    print("\n".join(lines))
+PYEOF
+          python3 /tmp/coverage_summary.py
 
       - name: Build wheel and smoke test
         run: |
