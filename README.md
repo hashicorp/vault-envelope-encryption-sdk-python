@@ -10,7 +10,7 @@ produced by this SDK are byte-compatible with the
 
 - **Vault Enterprise** with the Transit secrets engine enabled
 - An **AES key** available in Transit for data key encryption
-- **Python 3.10 or later**
+- **Python 3.12 or later**
 
 ## Installation
 
@@ -23,6 +23,52 @@ pip install git+https://github.com/hashicorp/vault-envelope-encryption-sdk-pytho
 To install a specific later version replace `v0.1.0` with the desired tag, for
 example `@v0.1.1`.
 
+See [CHANGELOG.md](CHANGELOG.md) for the full release history.
+
+## Vault Setup
+
+> Skip this section if your Vault admin has already provisioned the Transit
+> secrets engine and keys for you.
+
+Before using the SDK, ensure the Transit secrets engine is enabled and a key
+exists in Vault:
+
+```bash
+# Enable the Transit secrets engine (if not already enabled)
+vault secrets enable transit
+
+# Create a Transit key for TransitKeyProvider
+vault write -f transit/keys/my-aes-key
+
+# For ScheduledKeyProvider on Vault 2.0+, enable key derivation
+vault write transit/keys/my-derived-key derived=true convergent_encryption=true
+```
+
+## Vault Permissions
+
+The authenticated `hvac.Client` must have a Vault policy granting the following
+capabilities on the Transit mount (default mount path: `transit`):
+
+```hcl
+path "transit/keys/<key-name>" {
+  capabilities = ["read"]
+}
+path "transit/datakeys/plaintext/<key-name>" {
+  capabilities = ["update"]
+}
+path "transit/decrypt/<key-name>" {
+  capabilities = ["update"]
+}
+```
+
+For `ScheduledKeyProvider` also add:
+
+```hcl
+path "transit/derivedkeys/plaintext/<key-name>" {
+  capabilities = ["update"]
+}
+```
+
 ## Quickstart
 
 ```python
@@ -31,7 +77,9 @@ import hvac
 from vault_envelope import TransitKeyProvider, ProviderConfig
 from vault_envelope import new_encrypting_stream, new_decrypting_stream
 
-# 1. Authenticate to Vault
+# 1. Authenticate to Vault — use any hvac auth method your environment supports:
+#    token, AppRole, Kubernetes, AWS IAM, etc.
+#    See: https://hvac.readthedocs.io/en/stable/usage/auth_methods/index.html
 client = hvac.Client(url="https://vault.example.com", token="s.your-token")
 
 # 2. Create a key provider
@@ -117,20 +165,6 @@ kp = ScheduledKeyProvider(ProviderConfig(
 ))
 ```
 
-#### Key Configuration in Vault
-
-When provisioning a key in Vault for use with `ScheduledKeyProvider`:
-
-- **Vault 1.x** — standard transit key (no additional flags needed):
-  ```bash
-  vault write transit/keys/<key-name>
-  ```
-
-- **Vault 2.0+** — key derivation with convergent encryption enabled:
-  ```bash
-  vault write transit/keys/<key-name> derived=true convergent_encryption=true
-  ```
-
 ## Encryption and Decryption
 
 Encryption and decryption use the [tink](https://github.com/tink-crypto/tink-py)
@@ -153,6 +187,29 @@ with new_encrypting_stream(kp, ciphertext_buf) as stream:
     stream.write(b"chunk one")
     stream.write(b"chunk two")
 # authentication tag flushed here — ciphertext_buf is now complete
+```
+
+### Encrypting a file on disk
+
+```python
+from vault_envelope import new_encrypting_stream
+
+with open("plaintext.bin", "rb") as src, open("encrypted.bin", "wb") as dst:
+    with new_encrypting_stream(kp, dst) as stream:
+        stream.write(src.read())
+```
+
+### Decrypting a file on disk
+
+```python
+from vault_envelope import new_decrypting_stream
+
+with open("encrypted.bin", "rb") as src:
+    decrypting_stream, header = new_decrypting_stream(kp, src)
+    plaintext = decrypting_stream.read()
+
+with open("decrypted.bin", "wb") as dst:
+    dst.write(plaintext)
 ```
 
 ### `new_decrypting_stream`
@@ -228,6 +285,40 @@ versa. Both SDKs use the same wire format:
 
 The algorithm identifier is `OAE2-AES256-GCM96-HKDF` in both SDKs.
 
+## Thread Safety
+
+Both `TransitKeyProvider` and `ScheduledKeyProvider` are safe to use from
+multiple threads concurrently. A single provider instance can be shared across
+threads in a multi-threaded service without additional locking.
+
+- `TransitKeyProvider` — the DEK cache uses an internal `threading.Lock`
+- `ScheduledKeyProvider` — pre-generated keys are read-only after construction;
+  the fallback cache also uses an internal `threading.Lock`
+
+---
+
+## Known Limitations
+
+- **Decryption buffers the full ciphertext in memory.** The decrypting stream
+  reads the entire input into a `BytesIO` buffer before decryption begins. This
+  is sufficient for typical secrets and document payloads, but avoid decrypting
+  multi-gigabyte files in memory-constrained environments. The Go SDK has the
+  same behaviour for random-access decryption.
+
+- **Python 3.12+ only.** The SDK targets Python 3.12 and later. Earlier Python
+  versions are not tested and not supported.
+
+---
+
+## Support
+
+Open an issue at
+<https://github.com/hashicorp/vault-envelope-encryption-sdk-python/issues>.
+
+For HashiCorp Vault questions, see the
+[Vault documentation](https://developer.hashicorp.com/vault/docs) or the
+[HashiCorp Discuss forum](https://discuss.hashicorp.com/c/vault).
+
 ---
 
 ## Release Process
@@ -238,9 +329,9 @@ The algorithm identifier is `OAE2-AES256-GCM96-HKDF` in both SDKs.
 
 | Change type | Version bump | Example |
 |-------------|-------------|---------|
-| Bug fix — no API change | Patch | `1.0.0` → `1.0.1` |
-| New backward-compatible feature | Minor | `1.0.0` → `1.1.0` |
-| Breaking API change | Major | `1.0.0` → `2.0.0` |
+| Bug fix — no API change | Patch | `0.1.0` → `0.1.1` |
+| New backward-compatible feature | Minor | `0.1.0` → `0.2.0` |
+| Breaking API change | Major | `0.1.0` → `1.0.0` |
 
 ### Steps to cut a release
 
@@ -275,3 +366,7 @@ The algorithm identifier is `OAE2-AES256-GCM96-HKDF` in both SDKs.
 
 > There is no automated publish workflow — this mirrors the Go SDK pattern
 > where distribution is GitHub-tag-based with no registry.
+
+---
+
+*Copyright (c) 2026 HashiCorp, Inc. — [Mozilla Public License 2.0](LICENSE)*
