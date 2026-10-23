@@ -42,6 +42,8 @@ jobs:
           files: ./coverage.xml
           flags: unittests
           fail_ci_if_error: true
+          disable_search: true
+          use_oidc: false
 
       - name: Build wheel and smoke test
         run: |
