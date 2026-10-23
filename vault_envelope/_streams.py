@@ -150,7 +150,7 @@ def new_encrypting_stream(
     h.v1.algorithm = ALGORITHM_NAME
     h.v1.created.CopyFrom(
         timestamp_pb2.Timestamp(
-            seconds=int(datetime.datetime.now(datetime.timezone.utc).timestamp())
+            seconds=int(datetime.datetime.now(datetime.UTC).timestamp())
         )
     )
 

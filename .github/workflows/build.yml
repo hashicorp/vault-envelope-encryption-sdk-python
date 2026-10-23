@@ -2,7 +2,9 @@ name: build
 
 on:
   push:
-    branches: [main]
+    branches:
+      - main
+      - 'release/**'
   pull_request:
 
 jobs:
@@ -28,6 +30,15 @@ jobs:
       - name: Run tests
         run: |
           make test
+
+      - name: Coverage gate and summary
+        run: |
+          make coverage
+          .venv/bin/python scripts/coverage_summary.py | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Build wheel and smoke test
+        run: |
+          make wheel
 
   python-tink-verify:
     runs-on: ubuntu-latest

@@ -92,7 +92,7 @@ class ScheduledKeyProvider(KeyProvider):
             datetime.timedelta(hours=24) / config.daily_key_interval
         )
 
-        now = datetime.datetime.now(datetime.timezone.utc)
+        now = datetime.datetime.now(datetime.UTC)
         start_date = (now - datetime.timedelta(days=config.days_past)).date()
         end_date = (now + datetime.timedelta(days=config.days_future)).date()
 
@@ -204,7 +204,7 @@ class ScheduledKeyProvider(KeyProvider):
 
         Go: scheduledKeyProvider.GetKeyPair()
         """
-        now = datetime.datetime.now(datetime.timezone.utc)
+        now = datetime.datetime.now(datetime.UTC)
         date_str = now.strftime("%Y-%m-%d")
 
         today_keys = self._keys.get(date_str)
