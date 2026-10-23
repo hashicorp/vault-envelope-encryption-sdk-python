@@ -31,12 +31,10 @@ jobs:
         run: |
           make test
 
-      - name: Coverage gate
+      - name: Coverage gate and summary
         run: |
           make coverage
-
-      - name: Coverage summary
-        run: python3 scripts/coverage_summary.py >> $GITHUB_STEP_SUMMARY
+          .venv/bin/python scripts/coverage_summary.py | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Build wheel and smoke test
         run: |
