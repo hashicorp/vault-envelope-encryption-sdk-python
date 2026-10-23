@@ -36,7 +36,7 @@ jobs:
           make coverage
 
       - name: Coverage summary
-        run: python3 scripts/coverage_summary.py
+        run: python3 scripts/coverage_summary.py >> $GITHUB_STEP_SUMMARY
 
       - name: Build wheel and smoke test
         run: |

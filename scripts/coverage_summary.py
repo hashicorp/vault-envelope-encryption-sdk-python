@@ -1,21 +1,23 @@
 #!/usr/bin/env python3
 # Copyright IBM Corp. 2026
 # SPDX-License-Identifier: MPL-2.0
-"""Write a coverage summary table to $GITHUB_STEP_SUMMARY (or stdout)."""
+"""Print a coverage summary table to stdout.
 
-import os
+In CI the caller redirects stdout to $GITHUB_STEP_SUMMARY:
+    python3 scripts/coverage_summary.py >> $GITHUB_STEP_SUMMARY
+"""
+
 import xml.etree.ElementTree as ET
 
 tree = ET.parse("coverage.xml")
 root = tree.getroot()
 total_rate = float(root.attrib["line-rate"]) * 100
 
-lines = []
-lines.append("### Coverage Report\n")
-lines.append(f"**Total line coverage: {total_rate:.1f}%** (gate: 90%)\n")
-lines.append("")
-lines.append("| File | Stmts | Miss | Cover |")
-lines.append("|------|------:|-----:|------:|")
+print("### Coverage Report\n")
+print(f"**Total line coverage: {total_rate:.1f}%** (gate: 90%)\n")
+print("")
+print("| File | Stmts | Miss | Cover |")
+print("|------|------:|-----:|------:|")
 
 for pkg in root.iter("package"):
     for cls in pkg.iter("class"):
@@ -25,13 +27,4 @@ for pkg in root.iter("package"):
             1 for line in cls.iter("line") if line.attrib.get("hits", "0") == "0"
         )
         rate = (1 - misses / stmts) * 100 if stmts else 100
-        lines.append(f"| `{filename}` | {stmts} | {misses} | {rate:.0f}% |")
-
-output = "\n".join(lines) + "\n"
-
-summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
-if summary_path:
-    with open(summary_path, "a") as f:
-        f.write(output)
-else:
-    print(output)
+        print(f"| `{filename}` | {stmts} | {misses} | {rate:.0f}% |")
