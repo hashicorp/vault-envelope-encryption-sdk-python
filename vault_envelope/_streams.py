@@ -22,7 +22,10 @@ import datetime
 import io
 import logging
 import struct
-from typing import BinaryIO
+from typing import TYPE_CHECKING, BinaryIO
+
+if TYPE_CHECKING:
+    from _typeshed import ReadableBuffer
 
 from google.protobuf import timestamp_pb2
 
@@ -73,7 +76,7 @@ class _Sink(io.RawIOBase):
     def __init__(self, dest: BinaryIO) -> None:
         self._dest = dest
 
-    def write(self, b: bytes | bytearray | memoryview) -> int:  # type: ignore[override]
+    def write(self, b: ReadableBuffer, /) -> int:
         n = self._dest.write(bytes(b))
         return n if n is not None else 0
 
