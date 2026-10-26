@@ -14,7 +14,7 @@ from __future__ import annotations
 import base64
 import logging
 import threading
-from typing import Any, cast
+from typing import Any
 
 import cachetools
 import hvac.exceptions
@@ -156,7 +156,7 @@ class TransitKeyProvider(KeyProvider):
         """
         if self._cache is not None:
             with self._cache_lock:
-                cached = cast(bytes | None, self._cache.get(edk))
+                cached: bytes | None = self._cache.get(edk)
             if cached is not None:
                 return cached
 

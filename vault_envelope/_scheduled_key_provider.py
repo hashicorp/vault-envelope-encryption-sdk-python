@@ -18,7 +18,7 @@ import base64
 import datetime
 import logging
 import threading
-from typing import Any, cast
+from typing import Any
 
 import cachetools
 import hvac.exceptions
@@ -244,7 +244,7 @@ class ScheduledKeyProvider(KeyProvider):
         # 2. LRU cache lookup.
         if self._cache is not None:
             with self._cache_lock:
-                cached = cast(bytes | None, self._cache.get(edk))
+                cached: bytes | None = self._cache.get(edk)
             if cached is not None:
                 return cached
 
