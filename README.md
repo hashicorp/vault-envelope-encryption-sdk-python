@@ -17,11 +17,11 @@ produced by this SDK are byte-compatible with the
 Install directly from a tagged GitHub release:
 
 ```bash
-pip install git+https://github.com/hashicorp/vault-envelope-encryption-sdk-python.git@v0.1.0
+pip install git+https://github.com/hashicorp/vault-envelope-encryption-sdk-python.git@v0.1.1
 ```
 
-To install a specific later version replace `v0.1.0` with the desired tag, for
-example `@v0.1.1`.
+To install a specific later version replace `v0.1.1` with the desired tag, for
+example `@v0.2.0`.
 
 See [CHANGELOG.md](CHANGELOG.md) for the full release history.
 

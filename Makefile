@@ -1,6 +1,6 @@
-.PHONY: help fmt fmt-check lint check test coverage wheel install dev-install acceptance-install type-check clean all venv activate
+.PHONY: help security fmt fmt-check lint check test coverage wheel install dev-install acceptance-install type-check clean all venv activate
 
-PYTHON := python3.12
+PYTHON ?= python3.12
 SRC_DIR := vault_envelope
 TEST_DIR := tests
 VENV := .venv
@@ -19,6 +19,7 @@ help:
 	@echo "  lint             Run linting"
 	@echo "  check            Run format check + lint + type check"
 	@echo "  type-check       Run type checking"
+	@echo "  security         Run bandit and pip-audit"
 	@echo "  test             Run unit tests"
 	@echo "  test-acceptance  Run acceptance tests against live Vault"
 	@echo "  clean            Clean build artifacts and cache"
@@ -59,6 +60,10 @@ check:
 	$(VENV_PYTHON) -m ruff format --check .
 	$(VENV_PYTHON) -m ruff check .
 	$(VENV_PYTHON) -m mypy $(SRC_DIR)
+
+security:
+	$(VENV_PYTHON) -m bandit -q -r $(SRC_DIR) -c pyproject.toml
+	$(VENV)/bin/pip-audit --strict .
 
 type-check:
 	$(VENV_PYTHON) -m mypy $(SRC_DIR)

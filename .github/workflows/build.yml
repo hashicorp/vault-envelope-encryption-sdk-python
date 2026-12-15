@@ -12,7 +12,10 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        python-version: ["3.12"]
+        python-version: ["3.12", "3.13"]
+    env:
+      # The Makefile builds its virtualenv with $(PYTHON), so it must follow the matrix.
+      PYTHON: python${{ matrix.python-version }}
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -39,6 +42,10 @@ jobs:
       - name: Build wheel and smoke test
         run: |
           make wheel
+
+      - name: Security scan (bandit and pip-audit)
+        run: |
+          make security
 
   python-tink-verify:
     runs-on: ubuntu-latest
