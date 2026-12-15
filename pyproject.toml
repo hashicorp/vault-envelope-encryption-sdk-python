@@ -36,6 +36,8 @@ dev = [
     "build>=1.6.1,<2",
     "grpcio-tools>=1.85.4,<2",
     "types-protobuf>=7.35.1.20261122",
+    "pip-audit>=2.9.0,<3",
+    "bandit>=1.8.0,<2",
 ]
 
 [project.urls]
