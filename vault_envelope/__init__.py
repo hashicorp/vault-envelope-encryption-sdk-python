@@ -16,6 +16,8 @@ convention requires callers to configure logging.
 """
 
 import logging
+from importlib.metadata import PackageNotFoundError
+from importlib.metadata import version as _dist_version
 
 # Wire-format constants (most callers only need MAGIC and VERSION)
 from vault_envelope._constants import (
@@ -58,10 +60,18 @@ EncryptingWriter = EncryptingStream
 new_encrypting_writer = new_encrypting_stream
 new_decrypting_reader = new_decrypting_stream
 
+# Read from the installed package metadata, so it cannot drift from pyproject.toml.
+# The fallback is only reached when running from a source tree that is not installed.
+try:
+    __version__: str = _dist_version("vault-envelope-encryption-sdk")
+except PackageNotFoundError:  # pragma: no cover
+    __version__ = "0+unknown"
+
 # SDK-wide logger — callers attach handlers; the library itself never does.
 logger: logging.Logger = logging.getLogger("vault_envelope")
 
 __all__ = [
+    "__version__",
     # Streaming API — canonical names
     "new_encrypting_stream",
     "new_decrypting_stream",

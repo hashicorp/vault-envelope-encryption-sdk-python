@@ -13,6 +13,24 @@ _(nothing yet)_
 
 ---
 
+## [0.1.1] — 2026-12-15
+
+### Changed
+
+- Renamed the distribution from `pytfe` to `vault-envelope-encryption-sdk`.
+  The import name `vault_envelope` is unchanged, so no code changes are needed.
+  Install from the Git tag, or from a registry by the new name.
+
+### Added
+
+- `vault_envelope.__version__`, read from the installed package metadata.
+- `make security` target (bandit and pip-audit), run in CI.
+- Tag-triggered release workflow that builds, tests and attaches the wheel and
+  sdist to a GitHub Release.
+- Python 3.13 added to the CI test matrix.
+
+---
+
 ## [0.1.0] — 2026-07-01
 
 ### Added

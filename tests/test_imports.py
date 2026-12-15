@@ -133,3 +133,16 @@ def test_all_exports_present() -> None:
     }
     missing = expected - set(vault_envelope.__all__)
     assert not missing, f"Missing from __all__: {missing}"
+
+
+def test_version_matches_pyproject() -> None:
+    import tomllib
+    from pathlib import Path
+
+    import vault_envelope
+
+    pyproject = Path(__file__).resolve().parent.parent / "pyproject.toml"
+    expected = tomllib.loads(pyproject.read_text())["project"]["version"]
+
+    assert vault_envelope.__version__ == expected
+    assert "__version__" in vault_envelope.__all__

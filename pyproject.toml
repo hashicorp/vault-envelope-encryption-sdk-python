@@ -3,8 +3,8 @@ requires = ["hatchling>=1.33.0"]
 build-backend = "hatchling.build"
 
 [project]
-name = "pytfe"
-version = "0.1.0"
+name = "vault-envelope-encryption-sdk"
+version = "0.1.1"
 description = "Official Python SDK for Envelope Encryption"
 readme = "README.md"
 license = { text = "MPL-2.0" }
@@ -145,3 +145,6 @@ include = [
     "CHANGELOG.md",
 ]
 exclude = ["**/__pycache__", "**/*.pyc"]
+# Bandit configuration
+[tool.bandit]
+exclude_dirs = ["tests", ".venv", "vault_envelope/_proto", "python_tink_verify"]
